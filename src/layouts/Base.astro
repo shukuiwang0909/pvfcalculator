@@ -219,13 +219,20 @@ const siteJsonLd = [
     <meta name="twitter:title" content={title} />
     <meta name="twitter:description" content={description} />
     <meta name="twitter:image" content={ogImage} />
-    <!-- GA4 -->
-    <script async src={`https://www.googletagmanager.com/gtag/js?id=${GA4_ID}`}></script>
+    <!-- GA4 (not loaded for known bots/crawlers) -->
     <script is:inline define:vars={{ GA4_ID }}>
-      window.dataLayer = window.dataLayer || [];
-      window.gtag = function(){dataLayer.push(arguments);};
-      gtag('js', new Date());
-      gtag('config', GA4_ID);
+      (function() {
+        var botRe = /bot|crawler|spider|scraper|headless|phantom|puppeteer|bytespider|gptbot|claudebot|perplexitybot|oai-searchbot|ccbot|facebookexternalhit|curl|wget|python-requests|lighthouse|pingdom|uptime/i;
+        if (botRe.test(navigator.userAgent)) return;
+        window.dataLayer = window.dataLayer || [];
+        window.gtag = function(){ window.dataLayer.push(arguments); };
+        window.gtag('js', new Date());
+        window.gtag('config', GA4_ID);
+        var s = document.createElement('script');
+        s.async = true;
+        s.src = 'https://www.googletagmanager.com/gtag/js?id=' + GA4_ID;
+        document.head.appendChild(s);
+      })();
     </script>
     <!-- JSON-LD -->
     {siteJsonLd.map(obj => <script type="application/ld+json" set:html={JSON.stringify(obj)} />)}
@@ -447,6 +454,10 @@ const siteJsonLd = [
         function gtagEvent(name, params) {
           if (typeof gtag === 'function') gtag('event', name, params);
         }
+        // generate_lead: quote request thank-you page (en + zh)
+        if (window.location.pathname.indexOf('/request-a-quote/thanks/') !== -1) {
+          gtagEvent('generate_lead', { page_path: window.location.pathname });
+        }
         // tool_start: first interaction with a calculator form field
         document.querySelectorAll('select, input[type="number"], input[type="radio"]').forEach(function(el) {
           el.addEventListener('change', function() {
@@ -472,20 +483,26 @@ const siteJsonLd = [
             gtagEvent('rfq_click', { source_page: window.location.pathname });
           });
         });
-        // calculator_submit: user clicked Calculate on any calculator form
+        // calculator_submit: user submitted a calculator form
         document.querySelectorAll('form').forEach(function(f) {
-          if (f.id === 'inquiry' || f.getAttribute('name') === 'inquiry') return;
+          if (f.id === 'quoteForm') return;
           f.addEventListener('submit', function() {
             gtagEvent('calculator_submit', { page_path: window.location.pathname });
           });
         });
-        // inquiry_submit: only on actual inquiry forms
-        var inquiryForm = document.querySelector('form[id="inquiry"], form[name="inquiry"]');
-        if (inquiryForm) {
-          inquiryForm.addEventListener('submit', function() {
+        // inquiry_submit: quote form submit attempt (rfq_submit fires on success)
+        var quoteForm = document.getElementById('quoteForm');
+        if (quoteForm) {
+          quoteForm.addEventListener('submit', function() {
             gtagEvent('inquiry_submit', {});
           });
         }
+        // contact_click: mailto links
+        document.querySelectorAll('a[href^="mailto:"]').forEach(function(a) {
+          a.addEventListener('click', function() {
+            gtagEvent('contact_click', { email: a.href.replace('mailto:', '') });
+          });
+        });
       })();
     </script>
   </body>
