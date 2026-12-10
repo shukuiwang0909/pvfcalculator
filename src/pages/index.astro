@@ -647,4 +647,214 @@ const breadcrumbItems = [{ name: "Home", url: "/" }];
       </div>
     </div>
   </section>
+  <script>
+    import { trackCalcStart, trackCalcResult } from "../lib/analytics";
+
+    /**
+     * Homepage calculator instrumentation — calc_start / calc_result.
+     *
+     * Any inline calculator surface on this page (flange, elbow, tee, reducer,
+     * pipe, and any future tool) is picked up automatically when it is marked
+     * with `data-calculator="<stable_id>"` on its <form> or wrapper element;
+     * a plain <form id="..."> is also accepted and uses its id as the key.
+     *
+     * - `calc_start`  fires once per user-initiated calculation (form submit or
+     *   a non-submit trigger button click), keyed by the calculator identifier.
+     * - `calc_result` fires exactly once per calculation, after the calculator
+     *   settles: `status: "success"` with the rendered value/unit, or
+     *   `status: "error"` carrying the inline validation message as
+     *   `error_reason` (fallback "no_result_rendered").
+     *
+     * Result and error panels are read straight from the DOM where the
+     * calculators render their inline validation messages, so a rejected
+     * input can never be silently unlogged.
+     */
+    (() => {
+      const RESULT_TIMEOUT_MS = 4000;
+      const EXCLUDED_FORM_IDS = ["quoteForm", "rfqForm", "contactForm"];
+      const ERROR_SELECTOR =
+        "[data-calc-error],[data-error],.calc-error,.field-error,.error-message,.validation-message,[role='alert']";
+      const RESULT_SELECTOR =
+        "[data-calc-result],[data-result],.calc-result,.result-value,.result-panel,#result,#results";
+      const UNIT_PATTERN = /(kg|kgs|kilogram|kilograms|lb|lbs|pound|pounds)/i;
+
+      const normalizeId = (value) =>
+        String(value || "")
+          .trim()
+          .toLowerCase()
+          .replace(/[^a-z0-9]+/g, "_")
+          .replace(/^_+|_+$/g, "");
+
+      const textOf = (el) => (el.textContent || "").replace(/\s+/g, " ").trim();
+
+      const isVisible = (el) => {
+        if (!el || !el.isConnected) return false;
+        if (el.hasAttribute("hidden") || el.getAttribute("aria-hidden") === "true") return false;
+        if (el.getClientRects().length === 0) return false;
+        const style = window.getComputedStyle ? window.getComputedStyle(el) : null;
+        if (style && (style.display === "none" || style.visibility === "hidden" || style.opacity === "0")) return false;
+        return true;
+      };
+
+      const surfaceFor = (el) =>
+        el.closest("[data-calculator], [data-calc], form") || el.parentElement || document.body;
+
+      const calculatorIdFor = (el) => {
+        const surface = surfaceFor(el);
+        const explicit =
+          surface.getAttribute("data-calculator") || surface.getAttribute("data-calc") || surface.id;
+        return normalizeId(explicit) || "homepage_calculator";
+      };
+
+      const readError = (surface) => {
+        const nodes = surface.querySelectorAll(ERROR_SELECTOR);
+        for (let i = 0; i < nodes.length; i += 1) {
+          if (!isVisible(nodes[i])) continue;
+          const message = textOf(nodes[i]);
+          if (message) return message;
+        }
+        return "";
+      };
+
+      const readResult = (surface) => {
+        const nodes = surface.querySelectorAll(RESULT_SELECTOR);
+        for (let i = 0; i < nodes.length; i += 1) {
+          if (!isVisible(nodes[i])) continue;
+          const text = textOf(nodes[i]);
+          if (!text) continue;
+          const numberMatch = text.match(/-?\d+(?:[.,]\d+)?/);
+          const parsed = numberMatch ? Number(numberMatch[0].replace(",", ".")) : NaN;
+          const unitMatch = text.match(UNIT_PATTERN);
+          return {
+            value: Number.isFinite(parsed) ? parsed : null,
+            unit: unitMatch ? (/^k/i.test(unitMatch[1]) ? "kg" : "lb") : undefined,
+          };
+        }
+        return null;
+      };
+
+      const startCalculation = (trigger) => {
+        const surface = surfaceFor(trigger);
+        const calculator = calculatorIdFor(trigger);
+        let settled = false;
+        let observer = null;
+        let timeoutId = null;
+
+        trackCalcStart({ calculator });
+
+        const cleanup = () => {
+          if (observer) {
+            observer.disconnect();
+            observer = null;
+          }
+          if (timeoutId !== null) {
+            window.clearTimeout(timeoutId);
+            timeoutId = null;
+          }
+        };
+
+        const finish = (payload) => {
+          if (settled) return;
+          settled = true;
+          cleanup();
+          trackCalcResult({ calculator, ...payload });
+        };
+
+        const fail = (reason) => finish({ status: "error", reason });
+
+        const succeed = (result) =>
+          finish({
+            status: "success",
+            value: result.value === null ? undefined : result.value,
+            unit: result.unit,
+          });
+
+        const evaluate = () => {
+          if (settled) return;
+          const errorMessage = readError(surface);
+          if (errorMessage) {
+            fail(errorMessage);
+            return;
+          }
+          const result = readResult(surface);
+          if (result) succeed(result);
+        };
+
+        if (typeof MutationObserver === "function") {
+          observer = new MutationObserver(evaluate);
+          observer.observe(surface, {
+            childList: true,
+            subtree: true,
+            characterData: true,
+            attributes: true,
+            attributeFilter: ["class", "style", "hidden", "aria-hidden"],
+          });
+        }
+
+        timeoutId = window.setTimeout(() => {
+          if (settled) return;
+          const errorMessage = readError(surface);
+          if (errorMessage) {
+            fail(errorMessage);
+            return;
+          }
+          const result = readResult(surface);
+          if (result) {
+            succeed(result);
+            return;
+          }
+          fail("no_result_rendered");
+        }, RESULT_TIMEOUT_MS);
+
+        window.setTimeout(evaluate, 0);
+      };
+
+      const boundTriggers = new WeakSet();
+
+      const isQuoteForm = (form) => {
+        if (!form) return true;
+        if (EXCLUDED_FORM_IDS.indexOf(form.id) !== -1) return true;
+        if (form.hasAttribute("data-no-calc")) return true;
+        const action = form.getAttribute("action") || "";
+        return action.indexOf("request-a-quote") !== -1 || action.indexOf("mailto:") === 0;
+      };
+
+      const bindTrigger = (trigger) => {
+        if (!trigger || boundTriggers.has(trigger)) return;
+        boundTriggers.add(trigger);
+        trigger.addEventListener("click", () => startCalculation(trigger));
+      };
+
+      const bindForm = (form) => {
+        if (!form || boundTriggers.has(form) || isQuoteForm(form)) return;
+        boundTriggers.add(form);
+        form.addEventListener("submit", () => startCalculation(form));
+        // Buttons that bypass native submit still kick off a calculation.
+        form.querySelectorAll("button[type='button'], input[type='button']").forEach(bindTrigger);
+      };
+
+      const init = () => {
+        document.querySelectorAll("form").forEach(bindForm);
+
+        document.querySelectorAll("[data-calculator], [data-calc]").forEach((surface) => {
+          if (surface.tagName === "FORM") return; // handled by bindForm
+          if (surface.closest("form")) return; // handled by bindForm
+          if (surface.matches("button, [role='button']")) {
+            bindTrigger(surface);
+            return;
+          }
+          surface.querySelectorAll("button, [role='button'], [data-calc-trigger]").forEach((trigger) => {
+            if (trigger.closest("form")) return; // submit binding owns it
+            bindTrigger(trigger);
+          });
+        });
+      };
+
+      if (document.readyState === "loading") {
+        document.addEventListener("DOMContentLoaded", init, { once: true });
+      } else {
+        init();
+      }
+    })();
+  </script>
 </Base>
