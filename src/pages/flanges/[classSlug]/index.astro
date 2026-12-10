@@ -53,6 +53,75 @@ const clsIdx = allClasses.findIndex((c) => c.slug === cls.slug);
 const prevClass = clsIdx > 0 ? allClasses[clsIdx - 1] : null;
 const nextClass = clsIdx < allClasses.length - 1 ? allClasses[clsIdx + 1] : null;
 
+const classProfiles: Record<string, { applications: string; note: string }> = {
+  "class-150": {
+    applications:
+      "Cooling water, plant air, potable water, firewater, HVAC, and drainage systems. Class 150 is the lightest and most economical ASME B16.5 rating — the default choice for utility and low-pressure services in water treatment, municipal, and building piping.",
+    note: "Class 150 is generally not used for process hydrocarbons or steam in process plants — most piping classes specify Class 300 as the minimum rating for process lines.",
+  },
+  "class-300": {
+    applications:
+      "The workhorse of the process industries — refinery and petrochemical process lines, general hydrocarbon service, medium-pressure steam, and utility oil and gas lines. Class 300 is the most commonly specified rating in process plant piping classes.",
+    note: "Class 300 covers most medium-pressure process service. When the design temperature exceeds about 200 °C, check the ASME B16.5 pressure-temperature tables — the allowable pressure for carbon steel falls quickly with temperature.",
+  },
+  "class-600": {
+    applications:
+      "High-pressure process piping — boiler feedwater, high-pressure steam lines, compressor and pump discharge service in power generation and chemical plants.",
+    note: "Above Class 600, flange weight and bolt-up torque increase sharply with class. Confirm handling, bolt tensioning, and installation capability before specifying higher classes.",
+  },
+  "class-900": {
+    applications:
+      "Upstream oil and gas production manifolds, high-pressure gas gathering and injection lines, and severe-service refinery units such as hydrocracker and high-pressure separator piping.",
+    note: "Dimensions shown for Class 900 are reference approximations — verify against the current edition of ASME B16.5 before procurement or fabrication.",
+  },
+  "class-1500": {
+    applications:
+      "High-pressure gas and wellhead-adjacent piping, methanol and ammonia synthesis loops, high-pressure injection systems, and other severe process services.",
+    note: "Dimensions shown for Class 1500 are reference approximations — verify against the current edition of ASME B16.5 before procurement or fabrication.",
+  },
+  "class-2500": {
+    applications:
+      "Extreme-pressure service — high-pressure gas injection, specialized wellhead, choke and kill equipment. Class 2500 flanges are rarely stocked and are typically manufactured to order.",
+    note: "Dimensions shown for Class 2500 are reference approximations — verify against the current edition of ASME B16.5 before procurement or fabrication.",
+  },
+};
+const profile = classProfiles[cls.slug];
+
+const faqLd = {
+  "@context": "https://schema.org",
+  "@type": "FAQPage",
+  mainEntity: [
+    {
+      "@type": "Question",
+      name: `What is the pressure rating of an ASME B16.5 ${cls.label} flange?`,
+      acceptedAnswer: {
+        "@type": "Answer",
+        text: `${cls.label} flanges are rated to approximately ${cls.maxPressurePsi} (${cls.maxPressureBar} bar) at ambient temperature for Group 1.1 carbon steel such as ASTM A105. The allowable pressure decreases as the design temperature rises — consult the ASME B16.5 pressure-temperature tables for the applicable material group.`,
+      },
+    },
+    {
+      "@type": "Question",
+      name: `What is a ${cls.label} flange typically used for?`,
+      acceptedAnswer: {
+        "@type": "Answer",
+        text: profile.applications,
+      },
+    },
+    ...(nextClass
+      ? [
+          {
+            "@type": "Question",
+            name: `What is the difference between ${cls.label} and ${nextClass.label} flanges?`,
+            acceptedAnswer: {
+              "@type": "Answer",
+              text: `${cls.label} is rated to ${cls.maxPressurePsi} (${cls.maxPressureBar} bar) at ambient temperature, while ${nextClass.label} is rated to ${nextClass.maxPressurePsi} (${nextClass.maxPressureBar} bar). For the same NPS, the ${nextClass.label} flange has a larger outside diameter, thicker hub, and heavier bolting to achieve the higher rating. Always confirm the required class from the piping design specification before procurement.`,
+            },
+          },
+        ]
+      : []),
+  ],
+};
+
 const jsonLd = [
   {
     "@context": "https://schema.org",
@@ -63,6 +132,7 @@ const jsonLd = [
     author: { "@type": "Person", name: "Kevin Wang" },
     publisher: { "@type": "Organization", name: "PVFCalculator", url: origin },
   },
+  faqLd,
 ];
 
 function inToMm(val: number): string {
@@ -97,8 +167,8 @@ function inToMm(val: number): string {
       <p class="text-theme-secondary text-lg mb-3 max-w-3xl">
         {cls.label} flanges per ASME B16.5 are rated to <strong class="text-theme-primary">{cls.maxPressureBar} bar ({cls.maxPressurePsi} psi)</strong> at
         ambient temperature for Group 1.1 materials (carbon steel). The table below lists all
-        NPS sizes with flange OD, bolt circle diameter (BCD), bolt count, and minimum neck thickness.
-        Click any row to view the full dimension table including metric equivalents.
+        NPS sizes with flange OD in imperial and metric, bolt circle diameter (BCD), bolt count and size,
+        and minimum flange thickness.
       </p>
       {cls.approximate && (
         <div class="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg border border-amber-500/30 bg-amber-500/10 text-amber-400 text-sm mb-6">
@@ -122,7 +192,6 @@ function inToMm(val: number): string {
               <th class="px-4 py-3 text-right text-theme-primary font-semibold whitespace-nowrap">Bolts</th>
               <th class="px-4 py-3 text-right text-theme-primary font-semibold whitespace-nowrap">Bolt Size</th>
               <th class="px-4 py-3 text-right text-theme-primary font-semibold whitespace-nowrap">Min Thk (in)</th>
-              <th class="px-4 py-3 text-left text-theme-primary font-semibold"></th>
             </tr>
           </thead>
           <tbody>
@@ -136,18 +205,21 @@ function inToMm(val: number): string {
                 <td class="px-4 py-3 text-right text-theme-secondary">{e.boltCount}</td>
                 <td class="px-4 py-3 text-right text-theme-secondary">{e.boltSizeIn}"</td>
                 <td class="px-4 py-3 text-right text-theme-secondary">{e.minThkIn.toFixed(2)}"</td>
-                <td class="px-4 py-3 text-left">
-                  <a
-                    href={`/flanges/${cls.slug}/${e.slug}/`}
-                    class="text-xs accent-text hover:underline whitespace-nowrap font-medium"
-                  >
-                    Full dims &rarr;
-                  </a>
-                </td>
               </tr>
             ))}
           </tbody>
         </table>
+      </div>
+
+      <!-- Typical applications -->
+      <div class="glass border border-theme rounded-xl p-5 mb-6">
+        <h2 class="text-base font-bold text-theme-primary mb-2">Typical Applications for {cls.label}</h2>
+        <p class="text-theme-secondary text-sm leading-relaxed mb-3">
+          {profile.applications}
+        </p>
+        <p class="text-theme-muted text-sm leading-relaxed">
+          {profile.note}
+        </p>
       </div>
 
       <!-- Materials note -->
@@ -161,6 +233,38 @@ function inToMm(val: number): string {
           Use the <a href="/flange-weight-calculator/" class="text-theme-accent hover:underline">Flange Weight Calculator</a> to
           estimate unit weights for procurement or shipping.
         </p>
+      </div>
+
+      <!-- FAQ section -->
+      <div class="mb-12">
+        <h2 class="text-xl font-bold text-theme-primary mb-5">Frequently Asked Questions</h2>
+        <div class="space-y-5">
+          <div class="glass border border-theme rounded-xl p-5">
+            <p class="font-semibold text-theme-primary mb-2">What is the pressure rating of an ASME B16.5 {cls.label} flange?</p>
+            <p class="text-theme-secondary text-sm leading-relaxed">
+              {cls.label} flanges are rated to approximately {cls.maxPressurePsi} ({cls.maxPressureBar} bar) at ambient
+              temperature for Group 1.1 carbon steel such as ASTM A105. The allowable pressure decreases as the design
+              temperature rises — consult the ASME B16.5 pressure-temperature tables for the applicable material group.
+            </p>
+          </div>
+          <div class="glass border border-theme rounded-xl p-5">
+            <p class="font-semibold text-theme-primary mb-2">What is a {cls.label} flange typically used for?</p>
+            <p class="text-theme-secondary text-sm leading-relaxed">
+              {profile.applications}
+            </p>
+          </div>
+          {nextClass && (
+            <div class="glass border border-theme rounded-xl p-5">
+              <p class="font-semibold text-theme-primary mb-2">What is the difference between {cls.label} and {nextClass.label} flanges?</p>
+              <p class="text-theme-secondary text-sm leading-relaxed">
+                {cls.label} is rated to {cls.maxPressurePsi} ({cls.maxPressureBar} bar) at ambient temperature, while
+                {" "}{nextClass.label} is rated to {nextClass.maxPressurePsi} ({nextClass.maxPressureBar} bar). For the same
+                NPS, the {nextClass.label} flange has a larger outside diameter, thicker hub, and heavier bolting.
+                Always confirm the required class from the piping design specification before procurement.
+              </p>
+            </div>
+          )}
+        </div>
       </div>
 
       <!-- Prev / Next class navigation -->
