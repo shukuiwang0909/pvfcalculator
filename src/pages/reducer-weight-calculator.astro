@@ -1,4 +1,4 @@
-﻿---
+---
 import Base from '../layouts/Base.astro';
 const title = "Pipe Reducer Weight Calculator | Concentric & Eccentric Reducer Weight";
 const description = "Instantly calculate concentric & eccentric reducer weight — ASME B16.9, NPS 1/2\"–24\", any schedule. Results in kg and lb. Free, no signup.";
@@ -321,6 +321,7 @@ const breadcrumbItems = [
 <script>
   import { COMBO_LIST, MATERIALS, NPS_LIST, REDUCER_TYPES, SCHEDULES, SMALL_END_MAX, type ReducerType } from '../data/reducer-dimensions';
   import { computeReducerWeight } from '../lib/reducer-calculations';
+  import { buildCalcSignature, createCalcTracker } from '../lib/analytics';
 
   const $ = (id: string) => document.getElementById(id) as HTMLElement;
   const state = {
@@ -335,6 +336,32 @@ const breadcrumbItems = [
 
   const fmt = (v: number, d = 2) =>
     v.toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d });
+
+  // Analytics: one gated, de-duplicated tracker for this calculator page.
+  // The automatic first render stays silent; identical input signatures are
+  // reported at most once.
+  const calc = createCalcTracker('reducer_weight');
+
+  type CalcSource = 'init' | 'user';
+
+  /** Outcome of one render pass, forwarded to analytics as calc_result. */
+  interface CalcOutcome {
+    valid: boolean;
+    value?: number;
+    unit?: string;
+    reason?: string;
+  }
+
+  const currentSignature = () =>
+    buildCalcSignature([
+      state.type,
+      state.large,
+      state.small,
+      state.schedule,
+      state.density,
+      state.qty,
+      state.unit,
+    ]);
 
   function populateLarge() {
     const sel = $('largeNps') as HTMLSelectElement;
@@ -400,7 +427,7 @@ const breadcrumbItems = [
   const scheduleName = (id: string) => SCHEDULES.find((s) => s.id === id)?.name ?? id;
   const typeName = (id: ReducerType) => (id === 'ECC' ? 'Eccentric' : 'Concentric');
 
-  function renderResult() {
+  function renderResult(): CalcOutcome {
     const r = computeReducerWeight(state.type, state.large, state.small, state.schedule, state.density);
     const invalid = !r.valid;
     $('smallNote').classList.toggle('hidden', !invalid);
@@ -409,7 +436,10 @@ const breadcrumbItems = [
       $('weightValue').textContent = '–';
       $('resultLine').textContent = 'Select a small end smaller than the large end.';
       $('totalWeight').textContent = '–';
-      return;
+      return {
+        valid: false,
+        reason: state.small >= state.large ? 'small_end_not_smaller' : 'unsupported_size_class',
+      };
     }
     const w = state.unit === 'kg' ? r.weightKg : r.weightLb;
     $('weightValue').textContent = fmt(w, w >= 100 ? 1 : 2);
@@ -445,6 +475,7 @@ const breadcrumbItems = [
       .map(([k, v]) => `<div class="flex justify-between border-b border-theme py-1.5"><dt class="text-theme-muted">${k}</dt><dd class="font-semibold text-theme-secondary text-right">${v}</dd></div>`)
       .join('') +
       `<div class="flex justify-between py-1.5"><dt class="text-theme-muted">Result</dt><dd class="font-bold accent-text">${fmt(r.weightKg, 2)} kg</dd></div>`;
+    return { valid: true, value: w, unit: state.unit };
   }
 
   function renderTable() {
@@ -474,16 +505,29 @@ const breadcrumbItems = [
         ($('largeNps') as HTMLSelectElement).value = String(c.large);
         populateSmall();
         ($('smallNps') as HTMLSelectElement).value = String(c.small);
-        render();
+        render('user');
         $('tool').scrollIntoView({ behavior: 'smooth', block: 'start' });
       });
       tbody.appendChild(tr);
     }
   }
 
-  function render() {
-    renderResult();
-    renderTable();
+  /**
+   * One render pass. `source` is "init" for the automatic first paint (never
+   * tracked) and "user" for input-driven recalculations (tracked once per
+   * distinct input signature).
+   */
+  function render(source: CalcSource = 'init', updateTable = true) {
+    const signature = currentSignature();
+    if (source === 'user') {
+      calc.markInteractive();
+      calc.start(signature);
+    }
+    const outcome = renderResult();
+    if (updateTable) renderTable();
+    if (source !== 'user') return;
+    if (outcome.valid) calc.success(signature, outcome.value, outcome.unit);
+    else calc.error(signature, outcome.reason ?? 'invalid_input');
   }
 
   // Events
@@ -492,34 +536,34 @@ const breadcrumbItems = [
       if (!radio.checked) return;
       state.type = radio.value as ReducerType;
       setTypeStyles();
-      render();
+      render('user');
     })
   );
   $('largeNps').addEventListener('change', (e) => {
     state.large = Number((e.target as HTMLSelectElement).value);
     populateSmall(); // small end options are always < large end
-    render();
+    render('user');
   });
-  $('smallNps').addEventListener('change', (e) => { state.small = Number((e.target as HTMLSelectElement).value); render(); });
-  $('schedule').addEventListener('change', (e) => { state.schedule = (e.target as HTMLSelectElement).value; render(); });
+  $('smallNps').addEventListener('change', (e) => { state.small = Number((e.target as HTMLSelectElement).value); render('user'); });
+  $('schedule').addEventListener('change', (e) => { state.schedule = (e.target as HTMLSelectElement).value; render('user'); });
   $('material').addEventListener('change', (e) => {
     const m = MATERIALS.find((x) => x.id === (e.target as HTMLSelectElement).value)!;
     state.density = m.density;
     ($('density') as HTMLInputElement).value = String(m.density);
     ($('density') as HTMLInputElement).disabled = m.id !== 'custom';
-    render();
+    render('user');
   });
   $('density').addEventListener('input', (e) => {
     const v = Number((e.target as HTMLInputElement).value);
-    if (v > 0) { state.density = v; render(); }
+    if (v > 0) { state.density = v; render('user'); }
   });
   $('qty').addEventListener('input', (e) => {
     const v = Math.max(1, Math.floor(Number((e.target as HTMLSelectElement).value) || 1));
     state.qty = v;
-    renderResult();
+    render('user', false);
   });
-  $('unitKg').addEventListener('click', () => { state.unit = 'kg'; localStorage.setItem('pvf_unit_pref', 'kg'); setUnitButtons(); render(); });
-  $('unitLb').addEventListener('click', () => { state.unit = 'lb'; localStorage.setItem('pvf_unit_pref', 'lb'); setUnitButtons(); render(); });
+  $('unitKg').addEventListener('click', () => { state.unit = 'kg'; localStorage.setItem('pvf_unit_pref', 'kg'); setUnitButtons(); render('user'); });
+  $('unitLb').addEventListener('click', () => { state.unit = 'lb'; localStorage.setItem('pvf_unit_pref', 'lb'); setUnitButtons(); render('user'); });
 
   // Init
   populateMaterials();
