@@ -312,6 +312,7 @@ const breadcrumbItems = [
 <script>
   import { COMBO_LIST, MATERIALS, NPS_LIST, REDUCER_TYPES, SCHEDULES, SMALL_END_MAX, type ReducerType } from '../../data/reducer-dimensions';
   import { computeReducerWeight } from '../../lib/reducer-calculations';
+  import { buildCalcSignature, createCalcTracker } from '../../lib/analytics';
 
   const $ = (id: string) => document.getElementById(id) as HTMLElement;
   const state = {
@@ -326,6 +327,31 @@ const breadcrumbItems = [
 
   const fmt = (v: number, d = 2) =>
     v.toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d });
+
+  // 分析埋点：本计算器页面使用一个带门控、按输入签名去重的 tracker。
+  // 首次自动渲染不发送事件；相同输入组合最多上报一次。
+  const calc = createCalcTracker('reducer_weight');
+
+  type CalcSource = 'init' | 'user';
+
+  /** 一次渲染的结果，用于上报 calc_result。 */
+  interface CalcOutcome {
+    valid: boolean;
+    value?: number;
+    unit?: string;
+    reason?: string;
+  }
+
+  const currentSignature = () =>
+    buildCalcSignature([
+      state.type,
+      state.large,
+      state.small,
+      state.schedule,
+      state.density,
+      state.qty,
+      state.unit,
+    ]);
 
   function populateLarge() {
     const sel = $('largeNps') as HTMLSelectElement;
@@ -391,7 +417,7 @@ const breadcrumbItems = [
   const scheduleName = (id: string) => SCHEDULES.find((s) => s.id === id)?.name ?? id;
   const typeName = (id: ReducerType) => (id === 'ECC' ? '偏心' : '同心');
 
-  function renderResult() {
+  function renderResult(): CalcOutcome {
     const r = computeReducerWeight(state.type, state.large, state.small, state.schedule, state.density);
     const invalid = !r.valid;
     $('smallNote').classList.toggle('hidden', !invalid);
@@ -400,7 +426,10 @@ const breadcrumbItems = [
       $('weightValue').textContent = '–';
       $('resultLine').textContent = '请选择小于大口端的小口端尺寸';
       $('totalWeight').textContent = '–';
-      return;
+      return {
+        valid: false,
+        reason: state.small >= state.large ? 'small_end_not_smaller' : 'unsupported_size_class',
+      };
     }
     const w = state.unit === 'kg' ? r.weightKg : r.weightLb;
     $('weightValue').textContent = fmt(w, w >= 100 ? 1 : 2);
@@ -436,6 +465,7 @@ const breadcrumbItems = [
       .map(([k, v]) => `<div class="flex justify-between border-b border-theme py-1.5"><dt class="text-theme-muted">${k}</dt><dd class="font-semibold text-theme-secondary text-right">${v}</dd></div>`)
       .join('') +
       `<div class="flex justify-between py-1.5"><dt class="text-theme-muted">计算结果</dt><dd class="font-bold accent-text">${fmt(r.weightKg, 2)} kg</dd></div>`;
+    return { valid: true, value: w, unit: state.unit };
   }
 
   function renderTable() {
@@ -465,16 +495,28 @@ const breadcrumbItems = [
         ($('largeNps') as HTMLSelectElement).value = String(c.large);
         populateSmall();
         ($('smallNps') as HTMLSelectElement).value = String(c.small);
-        render();
+        render('user');
         $('tool').scrollIntoView({ behavior: 'smooth', block: 'start' });
       });
       tbody.appendChild(tr);
     }
   }
 
-  function render() {
-    renderResult();
-    renderTable();
+  /**
+   * 一次渲染。`source` 为 "init" 表示首次自动渲染（不上报），
+   * 为 "user" 表示用户输入触发的重算（每个不同输入签名上报一次）。
+   */
+  function render(source: CalcSource = 'init', updateTable = true) {
+    const signature = currentSignature();
+    if (source === 'user') {
+      calc.markInteractive();
+      calc.start(signature);
+    }
+    const outcome = renderResult();
+    if (updateTable) renderTable();
+    if (source !== 'user') return;
+    if (outcome.valid) calc.success(signature, outcome.value, outcome.unit);
+    else calc.error(signature, outcome.reason ?? 'invalid_input');
   }
 
   // Events
@@ -483,34 +525,34 @@ const breadcrumbItems = [
       if (!radio.checked) return;
       state.type = radio.value as ReducerType;
       setTypeStyles();
-      render();
+      render('user');
     })
   );
   $('largeNps').addEventListener('change', (e) => {
     state.large = Number((e.target as HTMLSelectElement).value);
     populateSmall(); // small end options are always < large end
-    render();
+    render('user');
   });
-  $('smallNps').addEventListener('change', (e) => { state.small = Number((e.target as HTMLSelectElement).value); render(); });
-  $('schedule').addEventListener('change', (e) => { state.schedule = (e.target as HTMLSelectElement).value; render(); });
+  $('smallNps').addEventListener('change', (e) => { state.small = Number((e.target as HTMLSelectElement).value); render('user'); });
+  $('schedule').addEventListener('change', (e) => { state.schedule = (e.target as HTMLSelectElement).value; render('user'); });
   $('material').addEventListener('change', (e) => {
     const m = MATERIALS.find((x) => x.id === (e.target as HTMLSelectElement).value)!;
     state.density = m.density;
     ($('density') as HTMLInputElement).value = String(m.density);
     ($('density') as HTMLInputElement).disabled = m.id !== 'custom';
-    render();
+    render('user');
   });
   $('density').addEventListener('input', (e) => {
     const v = Number((e.target as HTMLInputElement).value);
-    if (v > 0) { state.density = v; render(); }
+    if (v > 0) { state.density = v; render('user'); }
   });
   $('qty').addEventListener('input', (e) => {
     const v = Math.max(1, Math.floor(Number((e.target as HTMLSelectElement).value) || 1));
     state.qty = v;
-    renderResult();
+    render('user', false);
   });
-  $('unitKg').addEventListener('click', () => { state.unit = 'kg'; localStorage.setItem('pvf_unit_pref', 'kg'); setUnitButtons(); render(); });
-  $('unitLb').addEventListener('click', () => { state.unit = 'lb'; localStorage.setItem('pvf_unit_pref', 'lb'); setUnitButtons(); render(); });
+  $('unitKg').addEventListener('click', () => { state.unit = 'kg'; localStorage.setItem('pvf_unit_pref', 'kg'); setUnitButtons(); render('user'); });
+  $('unitLb').addEventListener('click', () => { state.unit = 'lb'; localStorage.setItem('pvf_unit_pref', 'lb'); setUnitButtons(); render('user'); });
 
   // Init
   populateMaterials();
