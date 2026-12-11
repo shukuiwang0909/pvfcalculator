@@ -313,6 +313,7 @@ const breadcrumbItems = [
 <script>
   import { MATERIALS, NPS_LIST, SCHEDULES, TEE_TYPES, type TeeType } from '../../data/tee-dimensions';
   import { computeTeeWeight } from '../../lib/tee-calculations';
+  import { buildCalcSignature, createCalcTracker } from '../../lib/analytics';
 
   const $ = (id: string) => document.getElementById(id) as HTMLElement;
   const state = {
@@ -401,8 +402,28 @@ const breadcrumbItems = [
 
   const scheduleName = (id: string) => SCHEDULES.find((s) => s.id === id)?.name ?? id;
 
-  function renderResult() {
+  // Analytics: gated + de-duplicated by input signature (see src/lib/analytics.ts).
+  // The automatic first render is reported as source 'init' and stays silent.
+  const calc = createCalcTracker('tee_weight');
+
+  const calcSignature = (branchOverride?: number) =>
+    buildCalcSignature([
+      state.type,
+      state.runNps,
+      state.type === 'EQ' ? state.runNps : (branchOverride ?? state.branchNps),
+      state.schedule,
+      state.density,
+      state.qty,
+      state.unit,
+    ]);
+
+  function renderResult(source: 'init' | 'user' = 'init') {
     const r = computeTeeWeight(state.type, state.runNps, state.branchNps, state.schedule, state.density);
+    const signature = calcSignature();
+    if (source === 'user') {
+      calc.markInteractive();
+      calc.start(signature);
+    }
 
     if (!r.valid) {
       $('weightValue').textContent = '–';
@@ -416,6 +437,14 @@ const breadcrumbItems = [
       $('basisList').innerHTML = '';
       $('branchNote').textContent = '支管尺寸须小于主管尺寸';
       $('branchNote').classList.remove('hidden');
+      if (source === 'user') {
+        calc.error(
+          signature,
+          state.type === 'RED' && r.branchNps >= state.runNps
+            ? 'branch_not_smaller_than_run'
+            : 'unsupported_size_or_schedule',
+        );
+      }
       return;
     }
 
@@ -453,6 +482,8 @@ const breadcrumbItems = [
       .map(([k, v]) => `<div class="flex justify-between border-b border-theme py-1.5"><dt class="text-theme-muted">${k}</dt><dd class="font-semibold text-theme-secondary text-right">${v}</dd></div>`)
       .join('') +
       `<div class="flex justify-between py-1.5"><dt class="text-theme-muted">计算结果</dt><dd class="font-bold accent-text">${fmt(r.weightKg, 2)} kg</dd></div>`;
+
+    if (source === 'user') calc.success(signature, w, state.unit);
   }
 
   function renderTable() {
@@ -489,15 +520,15 @@ const breadcrumbItems = [
         ($('runNps') as HTMLSelectElement).value = String(n.nps);
         populateBranchNps();
         ($('branchNps') as HTMLSelectElement).value = String(state.branchNps);
-        render();
+        render('user');
         $('tool').scrollIntoView({ behavior: 'smooth', block: 'start' });
       });
       tbody.appendChild(tr);
     }
   }
 
-  function render() {
-    renderResult();
+  function render(source: 'init' | 'user' = 'init') {
+    renderResult(source);
     renderTable();
   }
 
@@ -508,45 +539,49 @@ const breadcrumbItems = [
       setTypeDescription();
       populateBranchNps();
       ($('branchNps') as HTMLSelectElement).value = String(state.branchNps);
-      render();
+      render('user');
     })
   );
   $('runNps').addEventListener('change', (e) => {
     state.runNps = Number((e.target as HTMLSelectElement).value);
     populateBranchNps();
     ($('branchNps') as HTMLSelectElement).value = String(state.branchNps);
-    render();
+    render('user');
   });
   $('branchNps').addEventListener('change', (e) => {
     const v = Number((e.target as HTMLSelectElement).value);
     if (state.type === 'RED' && v >= state.runNps) {
       $('branchNote').textContent = '支管尺寸须小于主管尺寸';
       $('branchNote').classList.remove('hidden');
+      const blockedSignature = calcSignature(v);
+      calc.markInteractive();
+      calc.start(blockedSignature);
+      calc.error(blockedSignature, 'branch_not_smaller_than_run');
       return;
     }
     $('branchNote').classList.add('hidden');
     state.branchNps = v;
-    render();
+    render('user');
   });
-  $('schedule').addEventListener('change', (e) => { state.schedule = (e.target as HTMLSelectElement).value; render(); });
+  $('schedule').addEventListener('change', (e) => { state.schedule = (e.target as HTMLSelectElement).value; render('user'); });
   $('material').addEventListener('change', (e) => {
     const m = MATERIALS.find((x) => x.id === (e.target as HTMLSelectElement).value)!;
     state.density = m.density;
     ($('density') as HTMLInputElement).value = String(m.density);
     ($('density') as HTMLInputElement).disabled = m.id !== 'custom';
-    render();
+    render('user');
   });
   $('density').addEventListener('input', (e) => {
     const v = Number((e.target as HTMLInputElement).value);
-    if (v > 0) { state.density = v; render(); }
+    if (v > 0) { state.density = v; render('user'); }
   });
   $('qty').addEventListener('input', (e) => {
     const v = Math.max(1, Math.floor(Number((e.target as HTMLSelectElement).value) || 1));
     state.qty = v;
-    renderResult();
+    renderResult('user');
   });
-  $('unitKg').addEventListener('click', () => { state.unit = 'kg'; localStorage.setItem('pvf_unit_pref', 'kg'); setUnitButtons(); render(); });
-  $('unitLb').addEventListener('click', () => { state.unit = 'lb'; localStorage.setItem('pvf_unit_pref', 'lb'); setUnitButtons(); render(); });
+  $('unitKg').addEventListener('click', () => { state.unit = 'kg'; localStorage.setItem('pvf_unit_pref', 'kg'); setUnitButtons(); render('user'); });
+  $('unitLb').addEventListener('click', () => { state.unit = 'lb'; localStorage.setItem('pvf_unit_pref', 'lb'); setUnitButtons(); render('user'); });
 
   // Init
   populateMaterials();
