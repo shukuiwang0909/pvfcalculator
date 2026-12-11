@@ -1,4 +1,4 @@
-﻿---
+---
 import Base from '../layouts/Base.astro';
 const title = "Flange Weight Calculator (ASME B16.5) | Weld Neck, Slip On, Blind";
 const description = "ASME B16.5 flange weight calculator using accurate 3D geometry (not flat-plate). Weld neck, slip-on, blind — Class 150–2500, NPS ½\"-24\". Results in kg or lb.";
@@ -318,9 +318,18 @@ const breadcrumbItems = [
 <script>
   import { CLASS_DATA, CLASS_LIST, MATERIALS, NPS_LIST } from '../data/flange-dimensions';
   import { computeFlangeWeight, FLANGE_TYPES, type FlangeType } from '../lib/flange-calculations';
+  import { buildCalcSignature, createCalcTracker } from '../lib/analytics';
 
   const $ = (id: string) => document.getElementById(id) as HTMLElement;
   const state = { type: 'WN' as FlangeType, cls: 150, nps: 2, density: 7850, qty: 1, unit: (localStorage.getItem('pvf_unit_pref') === 'lb' ? 'lb' : 'kg') as 'kg' | 'lb' };
+
+  // Analytics: one gated, de-duplicated tracker for this calculator page.
+  // Nothing is emitted until a real user interaction happens, so the initial
+  // automatic render (and URL-parameter restore) stays silent.
+  const calc = createCalcTracker('flange_weight');
+
+  type CalcSource = 'init' | 'user';
+  type RenderOutcome = { ok: true; value: number } | { ok: false; reason: string };
 
   const fmt = (v: number, d = 2) =>
     v.toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d });
@@ -375,9 +384,9 @@ const breadcrumbItems = [
     $('unitLb').className = 'unit-btn flex-1 px-3 py-2 text-sm font-semibold transition ' + (state.unit === 'lb' ? on : off);
   }
 
-  function renderResult() {
+  function renderResult(): RenderOutcome {
     const r = computeFlangeWeight(state.type, state.cls, state.nps, state.density);
-    if (!r.valid) return;
+    if (!r.valid) return { ok: false, reason: 'unsupported_size_class' };
     const w = state.unit === 'kg' ? r.weightKg : r.weightLb;
     $('weightValue').textContent = fmt(w, w >= 100 ? 1 : 2);
     $('weightUnit').textContent = state.unit;
@@ -409,6 +418,8 @@ const breadcrumbItems = [
     $('volList').innerHTML = seg
       .map(([k, mm3]) => `<div class="flex justify-between border-b border-theme py-1.5"><dt class="text-theme-muted">${k}</dt><dd class="font-semibold text-theme-secondary">${fmt((mm3 as number) / 1000, 1)} cm³</dd></div>`)
       .join('') + `<div class="flex justify-between py-1.5"><dt class="text-theme-muted">Total</dt><dd class="font-bold accent-text">${fmt(v.totalMm3 / 1000, 1)} cm³</dd></div>`;
+
+    return { ok: true, value: w };
   }
 
   function renderTable() {
@@ -438,7 +449,7 @@ const breadcrumbItems = [
       tr.addEventListener('click', () => {
         state.nps = n.nps;
         ($('nps') as HTMLSelectElement).value = String(n.nps);
-        render();
+        recalc('user');
         $('tool').scrollIntoView({ behavior: 'smooth', block: 'start' });
       });
       tbody.appendChild(tr);
@@ -450,30 +461,116 @@ const breadcrumbItems = [
     renderTable();
   }
 
+  // Stable input signature — used only as a local de-duplication key (never sent).
+  function inputSignature(): string {
+    return buildCalcSignature([
+      state.type,
+      state.cls,
+      state.nps,
+      ($('material') as HTMLSelectElement).value,
+      ($('density') as HTMLInputElement).value,
+      ($('qty') as HTMLInputElement).value,
+      state.unit,
+    ]);
+  }
+
+  // Sync quantity/density from the form and report whether the raw input is usable.
+  // The clamping matches the previous behaviour so rendered values do not change.
+  function readInputState(): { qtyOk: boolean; densityOk: boolean } {
+    const qtyRaw = ($('qty') as HTMLInputElement).value.trim();
+    const qtyNum = Number(qtyRaw);
+    const qtyOk = qtyRaw !== '' && Number.isFinite(qtyNum) && qtyNum >= 1;
+    state.qty = Math.max(1, Math.floor(Number(qtyRaw) || 1));
+
+    const densityRaw = ($('density') as HTMLInputElement).value.trim();
+    const densityNum = Number(densityRaw);
+    const densityOk = densityRaw !== '' && Number.isFinite(densityNum) && densityNum > 0;
+    if (densityOk) state.density = densityNum;
+
+    return { qtyOk, densityOk };
+  }
+
+  /**
+   * Recalculate + render. `source: 'init'` is the automatic first paint and never
+   * reports; `source: 'user'` is a real input change and reports one calc_start
+   * plus one calc_result (success or error) per input signature.
+   */
+  function recalc(source: CalcSource = 'init', refreshTable = true): void {
+    const signature = inputSignature();
+    const isUser = source === 'user';
+
+    if (isUser) {
+      calc.markInteractive();
+      calc.start(signature);
+    }
+
+    const { qtyOk, densityOk } = readInputState();
+    const rendered = renderResult();
+    if (refreshTable) renderTable();
+
+    if (!isUser) return;
+
+    if (!qtyOk) {
+      calc.error(signature, 'invalid_quantity');
+    } else if (!densityOk) {
+      calc.error(signature, 'invalid_density');
+    } else if (rendered.ok) {
+      calc.success(signature, rendered.value, state.unit);
+    } else {
+      calc.error(signature, rendered.reason);
+    }
+  }
+
   // Events
   document.querySelectorAll<HTMLButtonElement>('.type-btn').forEach((b) =>
-    b.addEventListener('click', () => { state.type = b.dataset.type as FlangeType; setTypeButtons(); render(); })
+    b.addEventListener('click', () => {
+      const next = b.dataset.type as FlangeType;
+      if (next === state.type) return;
+      state.type = next;
+      setTypeButtons();
+      recalc('user');
+    })
   );
-  $('cls').addEventListener('change', (e) => { state.cls = Number((e.target as HTMLSelectElement).value); populateNps(); render(); });
-  $('nps').addEventListener('change', (e) => { state.nps = Number((e.target as HTMLSelectElement).value); render(); });
+  $('cls').addEventListener('change', (e) => {
+    const next = Number((e.target as HTMLSelectElement).value);
+    if (next === state.cls) return;
+    state.cls = next;
+    populateNps();
+    recalc('user');
+  });
+  $('nps').addEventListener('change', (e) => {
+    const next = Number((e.target as HTMLSelectElement).value);
+    if (next === state.nps) return;
+    state.nps = next;
+    recalc('user');
+  });
   $('material').addEventListener('change', (e) => {
     const m = MATERIALS.find((x) => x.id === (e.target as HTMLSelectElement).value)!;
     state.density = m.density;
     ($('density') as HTMLInputElement).value = String(m.density);
     ($('density') as HTMLInputElement).disabled = m.id !== 'custom';
-    render();
+    recalc('user');
   });
-  $('density').addEventListener('input', (e) => {
-    const v = Number((e.target as HTMLInputElement).value);
-    if (v > 0) { state.density = v; render(); }
+  $('density').addEventListener('input', () => {
+    recalc('user');
   });
-  $('qty').addEventListener('input', (e) => {
-    const v = Math.max(1, Math.floor(Number((e.target as HTMLSelectElement).value) || 1));
-    state.qty = v;
-    renderResult();
+  $('qty').addEventListener('input', () => {
+    recalc('user', false);
   });
-  $('unitKg').addEventListener('click', () => { state.unit = 'kg'; localStorage.setItem('pvf_unit_pref', 'kg'); setUnitButtons(); renderResult(); });
-  $('unitLb').addEventListener('click', () => { state.unit = 'lb'; localStorage.setItem('pvf_unit_pref', 'lb'); setUnitButtons(); renderResult(); });
+  $('unitKg').addEventListener('click', () => {
+    if (state.unit === 'kg') return;
+    state.unit = 'kg';
+    localStorage.setItem('pvf_unit_pref', 'kg');
+    setUnitButtons();
+    recalc('user', false);
+  });
+  $('unitLb').addEventListener('click', () => {
+    if (state.unit === 'lb') return;
+    state.unit = 'lb';
+    localStorage.setItem('pvf_unit_pref', 'lb');
+    setUnitButtons();
+    recalc('user', false);
+  });
 
   // Init
   populateMaterials();
