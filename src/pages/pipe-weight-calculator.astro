@@ -1,4 +1,4 @@
-﻿---
+---
 import Base from "../layouts/Base.astro";
 import { PIPE_DATA, getAvailableSchedules } from "../data/pipe-dimensions";
 
@@ -334,9 +334,12 @@ const breadcrumbItems = [
     </div>
   </section>
 
-  <script define:vars={{ npsData }}>
+  <script type="application/json" id="pipeData" set:html={JSON.stringify(npsData)}></script>
+  <script>
+    import { buildCalcSignature, createCalcTracker } from "../lib/analytics";
+
     // Pipe data embedded from server
-    const PIPE_NPS_DATA = npsData;
+    const PIPE_NPS_DATA = JSON.parse(document.getElementById('pipeData')?.textContent || '[]');
     
     // DOM elements
     const npsSelect = document.getElementById('nps');
@@ -346,6 +349,7 @@ const breadcrumbItems = [
     const customDensityInput = document.getElementById('customDensity');
     const form = document.getElementById('pipeCalc');
     const resultsDiv = document.getElementById('results');
+    const calc = createCalcTracker("pipe_weight");
 
     // Populate schedules when NPS changes
     function updateSchedules() {
@@ -387,11 +391,28 @@ const breadcrumbItems = [
         density = parseFloat(materialSelect.value);
       }
 
+      const signature = buildCalcSignature([nps, scheduleId, length, density]);
+      calc.start(signature);
+
       const pipeData = PIPE_NPS_DATA.find(p => p.nps === nps);
-      if (!pipeData || length <= 0) return;
+      if (!pipeData) {
+        calc.error(signature, "unsupported_nps");
+        return;
+      }
+      if (!Number.isFinite(length) || length <= 0) {
+        calc.error(signature, "invalid_length");
+        return;
+      }
 
       const sched = pipeData.schedules.find(s => s.id === scheduleId);
-      if (!sched) return;
+      if (!sched) {
+        calc.error(signature, "missing_schedule");
+        return;
+      }
+      if (sched.t <= 0 || sched.t >= pipeData.od / 2) {
+        calc.error(signature, "invalid_wall_thickness");
+        return;
+      }
 
       const od = pipeData.od;
       const t = sched.t;
@@ -420,6 +441,7 @@ const breadcrumbItems = [
         `${volumeM3.toFixed(4)} m³`;
 
       resultsDiv.classList.remove('hidden');
+      calc.success(signature, totalWeight, "kg");
       applyUnit(currentUnit);
       resultsDiv.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
 
@@ -434,7 +456,10 @@ const breadcrumbItems = [
     // Event listeners
     npsSelect.addEventListener('change', updateSchedules);
     materialSelect.addEventListener('change', handleMaterialChange);
-    form.addEventListener('submit', calculate);
+    form.addEventListener('submit', (e) => {
+      calc.markInteractive();
+      calculate(e);
+    });
 
     // kg/lb unit toggle with localStorage persistence
     const unitKgBtn = document.getElementById('unitKg');
