@@ -1,4 +1,4 @@
-﻿---
+---
 import Base from '../layouts/Base.astro';
 const title = "Pipe Elbow Weight Calculator | 45° & 90° LR/SR Elbow Weight";
 const description = "Calculate 90° LR/SR & 45° elbow weight — ASME B16.9, NPS 1/2\"–24\", any schedule. Results in kg and lb for material take-off. Free, no signup.";
@@ -331,6 +331,7 @@ const breadcrumbItems = [
 <script>
   import { ELBOW_ANGLES, MATERIALS, NPS_LIST, RADIUS_TYPES, SCHEDULES } from '../data/elbow-dimensions';
   import { computeElbowWeight, type ElbowAngle, type RadiusType } from '../lib/elbow-calculations';
+  import { buildCalcSignature, createCalcTracker } from '../lib/analytics';
 
   const $ = (id: string) => document.getElementById(id) as HTMLElement;
   const state = {
@@ -342,6 +343,22 @@ const breadcrumbItems = [
     qty: 1,
     unit: (localStorage.getItem('pvf_unit_pref') === 'lb' ? 'lb' : 'kg') as 'kg' | 'lb',
   };
+
+  // calc_start / calc_result instrumentation — the automatic first render
+  // (and the URL-parameter restore) never reports anything.
+  type RenderSource = 'init' | 'user';
+  const calc = createCalcTracker('elbow_weight');
+  const calcSignature = () =>
+    buildCalcSignature([state.angle, state.radius, state.nps, state.schedule, state.density, state.qty, state.unit]);
+
+  /** snake_case reason when the current inputs cannot produce a weight. */
+  function invalidInputReason(): string | null {
+    if (!NPS_LIST.some((n) => n.nps === state.nps)) return 'unsupported_nps';
+    if (!SCHEDULES.some((s) => s.id === state.schedule)) return 'unsupported_schedule';
+    if (!Number.isFinite(state.density) || state.density <= 0) return 'invalid_density';
+    if (!Number.isFinite(state.qty) || state.qty < 1) return 'invalid_quantity';
+    return null;
+  }
 
   const fmt = (v: number, d = 2) =>
     v.toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d });
@@ -412,9 +429,18 @@ const breadcrumbItems = [
 
   const scheduleName = (id: string) => SCHEDULES.find((s) => s.id === id)?.name ?? id;
 
-  function renderResult() {
+  function renderResult(source: RenderSource = 'init') {
     const r = computeElbowWeight(state.angle, state.radius, state.nps, state.schedule, state.density);
-    if (!r.valid) return;
+    const signature = calcSignature();
+    if (source === 'user') {
+      calc.markInteractive();
+      calc.start(signature);
+    }
+    const reason = invalidInputReason();
+    if (!r.valid || reason) {
+      if (source === 'user') calc.error(signature, reason ?? 'unsupported_nps');
+      return;
+    }
     const w = state.unit === 'kg' ? r.weightKg : r.weightLb;
     $('weightValue').textContent = fmt(w, w >= 100 ? 1 : 2);
     $('weightUnit').textContent = state.unit;
@@ -449,6 +475,8 @@ const breadcrumbItems = [
       .map(([k, v]) => `<div class="flex justify-between border-b border-theme py-1.5"><dt class="text-theme-muted">${k}</dt><dd class="font-semibold text-theme-secondary text-right">${v}</dd></div>`)
       .join('') +
       `<div class="flex justify-between py-1.5"><dt class="text-theme-muted">Result</dt><dd class="font-bold accent-text">${fmt(r.weightKg, 2)} kg</dd></div>`;
+
+    if (source === 'user') calc.success(signature, w, state.unit);
   }
 
   function renderTable() {
@@ -483,15 +511,15 @@ const breadcrumbItems = [
       tr.addEventListener('click', () => {
         state.nps = n.nps;
         ($('nps') as HTMLSelectElement).value = String(n.nps);
-        render();
+        render('user');
         $('tool').scrollIntoView({ behavior: 'smooth', block: 'start' });
       });
       tbody.appendChild(tr);
     }
   }
 
-  function render() {
-    renderResult();
+  function render(source: RenderSource = 'init') {
+    renderResult(source);
     renderTable();
   }
 
@@ -502,7 +530,7 @@ const breadcrumbItems = [
       if (state.angle === 45) state.radius = 'LR';
       setAngleButtons();
       setRadiusButtons();
-      render();
+      render('user');
     })
   );
   document.querySelectorAll<HTMLButtonElement>('.radius-btn').forEach((b) =>
@@ -510,29 +538,52 @@ const breadcrumbItems = [
       if (state.angle === 45 && b.dataset.radius === 'SR') return;
       state.radius = b.dataset.radius as RadiusType;
       setRadiusButtons();
-      render();
+      render('user');
     })
   );
-  $('nps').addEventListener('change', (e) => { state.nps = Number((e.target as HTMLSelectElement).value); render(); });
-  $('schedule').addEventListener('change', (e) => { state.schedule = (e.target as HTMLSelectElement).value; render(); });
+  $('nps').addEventListener('change', (e) => { state.nps = Number((e.target as HTMLSelectElement).value); render('user'); });
+  $('schedule').addEventListener('change', (e) => { state.schedule = (e.target as HTMLSelectElement).value; render('user'); });
   $('material').addEventListener('change', (e) => {
     const m = MATERIALS.find((x) => x.id === (e.target as HTMLSelectElement).value)!;
     state.density = m.density;
     ($('density') as HTMLInputElement).value = String(m.density);
     ($('density') as HTMLInputElement).disabled = m.id !== 'custom';
-    render();
+    render('user');
   });
   $('density').addEventListener('input', (e) => {
     const v = Number((e.target as HTMLInputElement).value);
-    if (v > 0) { state.density = v; render(); }
+    if (v > 0) { state.density = v; render('user'); return; }
+    // Non-positive / empty density: the calculator keeps its previous value and
+    // does not re-render (unchanged behaviour); the attempt is recorded instead.
+    const signature = buildCalcSignature([
+      state.angle, state.radius, state.nps, state.schedule,
+      `density:${String((e.target as HTMLInputElement).value)}`, state.qty, state.unit,
+    ]);
+    calc.markInteractive();
+    calc.start(signature);
+    calc.error(signature, 'invalid_density');
   });
   $('qty').addEventListener('input', (e) => {
-    const v = Math.max(1, Math.floor(Number((e.target as HTMLSelectElement).value) || 1));
-    state.qty = v;
-    renderResult();
+    const raw = Number((e.target as HTMLSelectElement).value);
+    if (!Number.isFinite(raw) || raw < 1) {
+      // Out-of-range quantity is still clamped to 1 for the calculation
+      // (unchanged behaviour), but the attempt is recorded as a failed result.
+      const signature = buildCalcSignature([
+        state.angle, state.radius, state.nps, state.schedule, state.density,
+        `qty:${String((e.target as HTMLSelectElement).value)}`, state.unit,
+      ]);
+      calc.markInteractive();
+      calc.start(signature);
+      calc.error(signature, 'invalid_quantity');
+      state.qty = Math.max(1, Math.floor(raw || 1));
+      renderResult();
+      return;
+    }
+    state.qty = Math.max(1, Math.floor(raw));
+    renderResult('user');
   });
-  $('unitKg').addEventListener('click', () => { state.unit = 'kg'; localStorage.setItem('pvf_unit_pref', 'kg'); setUnitButtons(); render(); });
-  $('unitLb').addEventListener('click', () => { state.unit = 'lb'; localStorage.setItem('pvf_unit_pref', 'lb'); setUnitButtons(); render(); });
+  $('unitKg').addEventListener('click', () => { state.unit = 'kg'; localStorage.setItem('pvf_unit_pref', 'kg'); setUnitButtons(); render('user'); });
+  $('unitLb').addEventListener('click', () => { state.unit = 'lb'; localStorage.setItem('pvf_unit_pref', 'lb'); setUnitButtons(); render('user'); });
 
   // Init
   populateMaterials();
