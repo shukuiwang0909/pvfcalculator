@@ -1,0 +1,18 @@
+{
+  // Cloudflare Pages project for pvfcalculator.com. The build output is the
+  // static site; functions/ holds the Pages Functions that handle the API
+  // routes, and this D1 binding backs them on preview and production alike.
+  "name": "pvfcalculator",
+  "compatibility_date": "2025-01-01",
+  "pages_build_output_dir": "./dist",
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "pvfcalculator-events",
+      // Placeholder: the deploy agent resolves this to the real database of
+      // the name above in the owner's account (finding it first, else
+      // creating it). Never omit this binding.
+      "database_id": "00000000-0000-0000-0000-000000000000"
+    }
+  ]
+}
