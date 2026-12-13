@@ -1,0 +1,19 @@
+---
+/**
+ * AnalyticsTags — loads the site's vendor analytics tags on the production
+ * build only, and renders no markup of its own.
+ *
+ * This component emits exactly one bundled client script. That script imports
+ * the site's own settings (`analyticsTags`) and the installer, which appends
+ * each configured vendor tag to `document.head`. The installer no-ops on the
+ * server, when no tag is configured and when `import.meta.env.PROD` is false,
+ * so previews and local builds stay unmeasured.
+ */
+---
+
+<script>
+  import { installAnalyticsTags } from "../lib/analytics-tags";
+  import { siteConfig } from "../lib/site-config";
+
+  installAnalyticsTags(siteConfig.analyticsTags);
+</script>
