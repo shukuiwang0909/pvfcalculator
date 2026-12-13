@@ -1,5 +1,7 @@
 ---
 import "../styles/global.css";
+import AnalyticsTags from "../components/AnalyticsTags.astro";
+import SiteEvents from "../components/SiteEvents.astro";
 
 interface Props {
   title: string;
@@ -234,6 +236,9 @@ const siteJsonLd = [
         document.head.appendChild(s);
       })();
     </script>
+    <!-- Analytics tags from the site's settings, then the site's page_view -->
+    <AnalyticsTags />
+    <SiteEvents />
     <!-- JSON-LD -->
     {siteJsonLd.map(obj => <script type="application/ld+json" set:html={JSON.stringify(obj)} />)}
     <!-- Dark mode init (prevents FOUC) -->
