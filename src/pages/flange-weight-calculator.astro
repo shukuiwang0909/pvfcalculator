@@ -73,7 +73,7 @@ const breadcrumbItems = [
   { name: "Flange Weight Calculator", url: "/flange-weight-calculator/" },
 ];
 ---
-<Base title={title} description={description} canonical={canonical} jsonLd={[faqJsonLd, appJsonLd]} breadcrumbItems={breadcrumbItems} ctaHref="#tool">
+<Base title={title} description={description} canonical={canonical} jsonLd={[faqJsonLd, appJsonLd]} breadcrumbItems={breadcrumbItems} ctaHref="#tool" lastModified="2026-12-13">
   <div class="mx-auto max-w-6xl px-4 py-8 sm:py-10">
     <!-- Hero -->
     <div class="mb-8">
@@ -293,6 +293,12 @@ const breadcrumbItems = [
     <!-- Internal links -->
     <section class="mt-12 rounded-xl bg-ink-900 border border-theme p-6 text-theme-primary" aria-label="Related tools">
       <h2 class="mb-3 text-lg font-bold">Related Engineering Tools</h2>
+      <p class="mb-4 text-sm text-theme-secondary">
+        Weight is only half of a flange specification &mdash; the class comes from the ASME B16.5
+        pressure&ndash;temperature rating. Use the
+        <a href="/flange-rating-calculator/" class="accent-text font-semibold hover:underline">flange pressure rating calculator</a>
+        to get the allowable pressure of Class 150&ndash;2500 for a material group at your design temperature.
+      </p>
       <div class="grid grid-cols-1 gap-3 text-sm sm:grid-cols-2 lg:grid-cols-4">
         <a href="/asme-b16-5-flange-dimensions/" class="rounded-lg bg-ink-800 p-3 transition hover:bg-ink-700">→ ASME B16.5 Flange Dimensions Chart</a>
         <a href="/pipe-weight-calculator/" class="rounded-lg bg-ink-800 p-3 transition hover:bg-ink-700">→ Pipe Weight Calculator</a>
@@ -300,6 +306,7 @@ const breadcrumbItems = [
         <a href="/tee-weight-calculator/" class="rounded-lg bg-ink-800 p-3 transition hover:bg-ink-700">→ Tee Weight Calculator</a>
         <a href="/reducer-weight-calculator/" class="rounded-lg bg-ink-800 p-3 transition hover:bg-ink-700">→ Reducer Weight Calculator</a>
         <a href="/cangzhou-flange-manufacturers/" class="rounded-lg bg-ink-800 p-3 transition hover:bg-ink-700">→ Cangzhou Flange Manufacturers</a>
+        <a href="/flange-rating-calculator/" class="rounded-lg bg-ink-800 p-3 transition hover:bg-ink-700">→ Flange Rating Calculator (ASME B16.5)</a>
         <a href="/request-a-quote/" class="rounded-lg accent-bg p-3 font-semibold transition hover:opacity-90 text-ink-950">→ Request a Quote</a>
       </div>
     </section>
@@ -311,7 +318,8 @@ const breadcrumbItems = [
       tolerances. For critical applications (lifting, shipping cost guarantees, pressure-boundary design), verify
       with the flange manufacturer.
     </p>
-  
+
+    <p class="mt-3 text-xs text-theme-muted">Last updated: 2026-12-13.</p>
   </div>
 </Base>
 
