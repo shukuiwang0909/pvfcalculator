@@ -1,0 +1,87 @@
+---
+/**
+ * AnalyticsTags — the production-only injector for the analytics tags stored
+ * in the site settings (analyticsTags): the Cloudflare Web Analytics beacon,
+ * the Plausible script, and Google Tag Manager only when a container is
+ * configured.
+ *
+ * Mounted once, inside <head> of the shared layout (src/layouts/Base.astro), so
+ * every page inherits it. It renders no visible markup and no third-party
+ * reference on a non-production build: the inline script below is emitted only
+ * when the build-time environment literal is exactly "production", and even
+ * then it only appends <script> elements to document.head from the browser.
+ *
+ * Allowed hosts, and the only ones this component can load:
+ *   static.cloudflareinsights.com  (beacon)
+ *   plausible.shipsolo.io          (src taken from the site settings)
+ *   www.googletagmanager.com       (GTM, only when configured)
+ */
+import {
+  CLOUDFLARE_BEACON_SRC,
+  GTM_SRC,
+  SITE_ANALYTICS,
+  hasAnalyticsTags,
+  isProductionBuild,
+} from "../lib/site-analytics";
+
+// Build-time literal: "production" on the live site, "development" otherwise.
+const buildEnv = isProductionBuild() ? "production" : "development";
+
+const config = {
+  env: buildEnv,
+  cloudflare: (SITE_ANALYTICS.cloudflare?.token ?? "").trim(),
+  plausible: {
+    src: (SITE_ANALYTICS.plausible?.src ?? "").trim(),
+    domain: (SITE_ANALYTICS.plausible?.domain ?? "").trim(),
+  },
+  gtm: (SITE_ANALYTICS.gtm ?? "").trim(),
+};
+
+// Nothing is emitted for a preview/dev build, or when no tag is configured.
+const inject = buildEnv === "production" && hasAnalyticsTags(SITE_ANALYTICS);
+
+const tagSource = inject
+  ? `(function () {
+    "use strict";
+    // Appended to <head> on this production build only:
+    //   Cloudflare beacon ${CLOUDFLARE_BEACON_SRC} data-cf-beacon={"token":"${config.cloudflare}"}
+    //   Plausible ${config.plausible.src} data-domain=${config.plausible.domain}
+    var tags = ${JSON.stringify(config)};
+    if (tags.env !== "production") return;
+    var head = document.head || document.getElementsByTagName("head")[0];
+    if (!head) return;
+    function append(src, attrs) {
+      if (!src) return;
+      var el = document.createElement("script");
+      el.async = true;
+      el.src = src;
+      if (attrs) {
+        for (var key in attrs) {
+          if (Object.prototype.hasOwnProperty.call(attrs, key)) el.setAttribute(key, attrs[key]);
+        }
+      }
+      head.appendChild(el);
+    }
+    if (tags.gtm) {
+      window.dataLayer = window.dataLayer || [];
+      window.dataLayer.push({ "gtm.start": Date.now(), event: "gtm.js" });
+      append("${GTM_SRC}?id=" + encodeURIComponent(tags.gtm));
+    }
+    if (tags.cloudflare) {
+      append("${CLOUDFLARE_BEACON_SRC}", { "data-cf-beacon": JSON.stringify({ token: tags.cloudflare }) });
+    }
+    if (tags.plausible.src) {
+      append(tags.plausible.src, { "data-domain": tags.plausible.domain });
+    }
+  })();`
+  : "";
+---
+
+{inject && <script is:inline set:html={tagSource} />}
+<script>
+  import { trackPageView } from "../lib/analytics";
+
+  // One page_view per page for the whole site (preview and production, as the
+  // measurement contract requires); the helper de-duplicates per path itself.
+  trackPageView();
+</script>

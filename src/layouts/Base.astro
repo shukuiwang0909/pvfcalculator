@@ -1,5 +1,7 @@
 ---
 import "../styles/global.css";
+import AnalyticsTags from "../components/AnalyticsTags.astro";
+import { isProductionBuild } from "../lib/site-analytics";
 
 interface Props {
   title: string;
@@ -31,6 +33,10 @@ const {
 
 const siteOrigin = "https://pvfcalculator.com";
 const GA4_ID = "G-PKFFM8ZL3T";
+
+// Third-party analytics (Cloudflare beacon, Plausible, optional GTM/GA4) belongs
+// to the live domain only; preview and dev builds carry no third-party script.
+const isProduction = isProductionBuild();
 
 // Language switching
 const rawPath = Astro.url.pathname.replace(/\/?$/, "/");
@@ -219,7 +225,10 @@ const siteJsonLd = [
     <meta name="twitter:title" content={title} />
     <meta name="twitter:description" content={description} />
     <meta name="twitter:image" content={ogImage} />
-    <!-- GA4 (not loaded for known bots/crawlers) -->
+    <!-- Analytics tags from the site settings (production builds only) -->
+    <AnalyticsTags />
+    <!-- GA4 (production only, and not loaded for known bots/crawlers) -->
+    {isProduction && (
     <script is:inline define:vars={{ GA4_ID }}>
       (function() {
         var botRe = /bot|crawler|spider|scraper|headless|phantom|puppeteer|bytespider|gptbot|claudebot|perplexitybot|oai-searchbot|ccbot|facebookexternalhit|curl|wget|python-requests|lighthouse|pingdom|uptime/i;
@@ -234,6 +243,7 @@ const siteJsonLd = [
         document.head.appendChild(s);
       })();
     </script>
+    )}
     <!-- JSON-LD -->
     {siteJsonLd.map(obj => <script type="application/ld+json" set:html={JSON.stringify(obj)} />)}
     <!-- Dark mode init (prevents FOUC) -->
