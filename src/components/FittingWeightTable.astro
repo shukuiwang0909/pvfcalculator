@@ -1,0 +1,114 @@
+---
+/**
+ * Read-only baseline weight table for ASME B16.9 butt-weld fittings.
+ *
+ * Renders FITTING_WEIGHT_BASELINE (SCH 40 carbon steel, butt-weld ends) as a
+ * semantic, horizontally scrollable table. Presentation only: no calculator
+ * logic, no links, no commercial content — the homepage owns navigation.
+ */
+import {
+  FITTING_WEIGHT_BASELINE,
+  FITTING_WEIGHT_BASIS,
+} from "../data/fitting-weight-baseline";
+
+/** Two fixed decimals keeps the columns visually aligned. */
+const formatKg = (value: number) => value.toFixed(2);
+
+const basis = FITTING_WEIGHT_BASIS;
+---
+
+<div class="overflow-x-auto rounded-xl border border-theme bg-theme-secondary">
+  <table class="w-full min-w-[34rem] border-collapse text-sm">
+    <caption class="sr-only">
+      Baseline weights in kilograms per piece for ASME B16.9 butt-weld fittings —
+      long-radius 90° and 45° elbows, equal tees and concentric reducers, NPS 1/2
+      through NPS 24, SCH 40 carbon steel with butt-weld ends.
+    </caption>
+    <thead>
+      <tr class="bg-theme-tertiary">
+        <th
+          scope="col"
+          class="whitespace-nowrap border-b border-theme px-3 py-2.5 text-left text-xs font-semibold uppercase tracking-wider text-theme-muted"
+        >
+          NPS
+        </th>
+        <th
+          scope="col"
+          class="whitespace-nowrap border-b border-theme px-3 py-2.5 text-right text-xs font-semibold uppercase tracking-wider text-theme-muted"
+        >
+          90° elbow
+          <span class="block text-[10px] font-medium normal-case tracking-normal text-theme-muted">kg/pc</span>
+        </th>
+        <th
+          scope="col"
+          class="whitespace-nowrap border-b border-theme px-3 py-2.5 text-right text-xs font-semibold uppercase tracking-wider text-theme-muted"
+        >
+          45° elbow
+          <span class="block text-[10px] font-medium normal-case tracking-normal text-theme-muted">kg/pc</span>
+        </th>
+        <th
+          scope="col"
+          class="whitespace-nowrap border-b border-theme px-3 py-2.5 text-right text-xs font-semibold uppercase tracking-wider text-theme-muted"
+        >
+          Equal tee
+          <span class="block text-[10px] font-medium normal-case tracking-normal text-theme-muted">kg/pc</span>
+        </th>
+        <th
+          scope="col"
+          class="whitespace-nowrap border-b border-theme px-3 py-2.5 text-right text-xs font-semibold uppercase tracking-wider text-theme-muted"
+        >
+          Concentric reducer
+          <span class="block text-[10px] font-medium normal-case tracking-normal text-theme-muted">kg/pc</span>
+        </th>
+      </tr>
+    </thead>
+    <tbody class="divide-y divide-theme">
+      {
+        FITTING_WEIGHT_BASELINE.map((row) => (
+          <tr class="hover:bg-theme-tertiary">
+            <th
+              scope="row"
+              class="whitespace-nowrap px-3 py-2 text-left font-semibold text-theme-primary"
+            >
+              {row.npsLabel}
+              {row.extrapolated && (
+                <span class="ml-1 align-super text-[10px] font-medium text-theme-muted" aria-label="estimated value">
+                  *
+                </span>
+              )}
+            </th>
+            <td class="whitespace-nowrap px-3 py-2 text-right font-mono text-theme-secondary">
+              {formatKg(row.elbow90LrKg)}
+            </td>
+            <td class="whitespace-nowrap px-3 py-2 text-right font-mono text-theme-secondary">
+              {formatKg(row.elbow45LrKg)}
+            </td>
+            <td class="whitespace-nowrap px-3 py-2 text-right font-mono text-theme-secondary">
+              {formatKg(row.equalTeeKg)}
+            </td>
+            <td
+              class="whitespace-nowrap px-3 py-2 text-right font-mono text-theme-secondary"
+              title={`Reducer size pair: ${row.reducerPair}`}
+            >
+              {formatKg(row.concentricReducerKg)}
+            </td>
+          </tr>
+        ))
+      }
+    </tbody>
+  </table>
+</div>
+
+<p class="mt-3 text-xs leading-relaxed text-theme-muted">
+  <strong class="font-semibold text-theme-secondary">Table basis:</strong>
+  ASME B16.9 butt-weld (bevel) ends · {basis.schedule} wall per ASME B36.10M ·
+  carbon steel, ASTM A234 WPB / A106 ({basis.densityKgM3.toLocaleString("en-US")} kg/m³) ·
+  no flange facing allowance — no raised face, gasket face, flange hub or
+  bolt-circle metal is included. All values are kilograms per piece (kg/pc) for
+  long-radius elbows, equal tees and concentric reducers; reducer values belong
+  to the large × small pair nearest the row size.
+  <span class="mt-1 block">
+    * Estimated from the NPS 12 row with metal volume ∝ NPS²; treat as indicative
+    and confirm with the exact calculator or the mill test certificate.
+  </span>
+</p>
