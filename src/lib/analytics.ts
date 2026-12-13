@@ -2,11 +2,26 @@
  * Calculator analytics helpers — browser-side only, dependency-free and
  * tree-shakeable so Astro's `<script>` bundling can inline them.
  *
- * These helpers reuse the single GA4 bootstrap that already lives in
- * src/layouts/Base.astro (`window.gtag` + `window.dataLayer`). They never
- * load gtag themselves, never throw, and silently no-op during SSR / static
- * build (`window` is undefined) or when GA4 is absent (known bots/crawlers
- * are filtered out before gtag is created).
+ * Every event goes through one reporter, `trackEvent(name, { path, props, sid })`
+ * (see the "One reporter for every browser event" section below). It:
+ *   1. keeps a short in-page ring buffer on `window.__shipsiteEvents`,
+ *   2. forwards the event to the analytics platforms the layout loaded
+ *      (GA4 via `window.gtag`/`window.dataLayer`, Plausible via
+ *      `window.plausible`), and
+ *   3. POSTs `{ name, path, props, sid }` to this site's own Worker endpoint
+ *      `/api/_site/events` (functions/api/_site/events.ts -> D1
+ *      `shipsite_events`) with `fetch(..., { keepalive: true })` and a
+ *      `navigator.sendBeacon` fallback.
+ *
+ * The visit id (`sid`) is 16 lowercase hex characters generated once per tab
+ * from `crypto.getRandomValues` and kept in `sessionStorage` — never a
+ * cookie, never `localStorage`, never derived from the browser or address.
+ *
+ * Nothing is retried, polled or synthesized: each helper is called once at
+ * the moment the event really happens. They never throw, never block
+ * rendering, and silently no-op during SSR / static build (`window` is
+ * undefined) or when a platform is absent (known bots/crawlers are filtered
+ * out before GA4 is created).
  *
  * Event schema (GA4 / GTM dataLayer)
  * --------------------------------
@@ -51,7 +66,8 @@ export interface CalcStartInput {
 export interface CalcResultInput {
   /** Calculator identifier — should match the paired calc_start event. */
   calculator: string;
-  status: CalcResultStatus;
+  /** Defaults to "success" (a real result exists). */
+  status?: CalcResultStatus;
   /**
    * Why the calculation failed. Required (effectively) when status is
    * "error": an empty/missing value is replaced with "unknown_error" so the
@@ -68,22 +84,44 @@ export interface CalcResultInput {
   [key: string]: unknown;
 }
 
+interface StorageLike {
+  getItem(key: string): string | null;
+  setItem(key: string, value: string): void;
+}
+
+type BlobConstructorLike = new (parts: unknown[], options?: { type?: string }) => unknown;
+
 interface AnalyticsWindow {
   gtag?: (...args: unknown[]) => void;
   dataLayer?: unknown[];
-  location?: { pathname?: string };
+  plausible?: (name: string, options?: { props?: Record<string, unknown> }) => void;
+  location?: { pathname?: string; search?: string; hostname?: string };
+  document?: { referrer?: string };
+  performance?: { getEntriesByType?: (type: string) => Array<{ type?: string }> };
+  navigator?: { sendBeacon?: (url: string, data?: unknown) => boolean };
+  fetch?: (input: string, init?: Record<string, unknown>) => PromiseLike<unknown> | undefined;
+  sessionStorage?: StorageLike;
+  __shipsiteEvents?: Array<Record<string, unknown>>;
 }
 
-const RESERVED_START_KEYS = ["calculator", "page_path"];
+const RESERVED_START_KEYS = ["calculator", "path", "page_path", "sid", "props", "units", "input_count"];
 const RESERVED_RESULT_KEYS = [
   "calculator",
   "status",
   "reason",
   "value",
   "unit",
+  "path",
   "page_path",
   "error_reason",
+  "sid",
+  "props",
+  "units",
+  "input_count",
 ];
+
+/** Calculator id, units and input count are the only props these pages send. */
+const CALC_PROP_DEFAULTS: Record<string, unknown> = {};
 
 /** Returns the browser window, or null during SSR / static build. */
 function getBrowserWindow(): AnalyticsWindow | null {
@@ -131,22 +169,364 @@ function collectExtras(
   return extras;
 }
 
-/** Push one GA4 event; no-ops when gtag/dataLayer are missing. Never throws. */
-function emit(eventName: string, payload: Record<string, unknown>): void {
+/* ------------------------------------------------------------------------- *
+ * One reporter for every browser event
+ * ------------------------------------------------------------------------- *
+ * `trackEvent(name, { path, props, sid })` is the only code that talks to the
+ * measurement endpoint. It reports each event exactly once, never retries,
+ * never throws and never blocks rendering:
+ *
+ *   1. keeps a short ring buffer on `window.__shipsiteEvents` (preview and
+ *      production) for debugging / QA,
+ *   2. forwards the event to the analytics platforms the layout loaded (GA4
+ *      via gtag/dataLayer, Plausible when present) — except `page_view`,
+ *      which those platforms already count themselves,
+ *   3. POSTs `{ name, path, props, sid }` to this site's own Worker endpoint
+ *      `/api/_site/events`, which stores it in D1 `shipsite_events`.
+ *
+ * The visit id is 16 lowercase hex characters generated once per tab from
+ * `crypto.getRandomValues` and kept in `sessionStorage` (never a cookie,
+ * never in `localStorage`, never derived from the browser or the address).
+ */
+
+const EVENTS_ENDPOINT = "/api/_site/events";
+const SID_STORAGE_KEY = "shipsite_sid";
+const PAGE_VIEW_STORAGE_PREFIX = "shipsite_pv:";
+const SESSION_ID_PATTERN = /^[0-9a-f]{16,64}$/;
+const EVENT_NAME_PATTERN = /^[a-z][a-z0-9_]{1,39}$/;
+const PROP_KEY_PATTERN = /^[a-z][a-z0-9_]{0,39}$/;
+const MAX_PROP_KEYS = 20;
+const MAX_PROP_STRING = 120;
+const MAX_PATH_LENGTH = 512;
+const MAX_BUFFERED_EVENTS = 100;
+
+let cachedSessionId = "";
+const reportedPageViews = new Set<string>();
+
+export interface TrackEventOptions {
+  /** Page path; defaults to `window.location.pathname`. */
+  path?: string;
+  /** A few short, non-PII props under plain lowercase keys. */
+  props?: Record<string, unknown>;
+  /** Visit id; defaults to this tab's session id. */
+  sid?: string;
+}
+
+export interface PageViewOptions {
+  path?: string;
+  props?: Record<string, unknown>;
+}
+
+/** N random bytes -> 2N lowercase hex characters (never a fingerprint). */
+function randomHex(byteLength: number): string {
+  const bytes = new Uint8Array(byteLength);
+  let filled = false;
+  try {
+    const cryptoLike = (globalThis as unknown as {
+      crypto?: { getRandomValues?: (array: Uint8Array) => Uint8Array };
+    }).crypto;
+    if (cryptoLike && typeof cryptoLike.getRandomValues === "function") {
+      cryptoLike.getRandomValues(bytes);
+      filled = true;
+    }
+  } catch {
+    filled = false;
+  }
+  if (!filled) {
+    for (let i = 0; i < bytes.length; i += 1) {
+      bytes[i] = Math.floor(Math.random() * 256);
+    }
+  }
+  let hex = "";
+  for (let i = 0; i < bytes.length; i += 1) {
+    hex += bytes[i].toString(16).padStart(2, "0");
+  }
+  return hex;
+}
+
+function getSessionStorage(): StorageLike | null {
+  try {
+    const win = getBrowserWindow();
+    if (!win) return null;
+    const store = win.sessionStorage;
+    if (!store || typeof store.getItem !== "function" || typeof store.setItem !== "function") {
+      return null;
+    }
+    return store;
+  } catch {
+    return null;
+  }
+}
+
+function readSessionValue(key: string): string | null {
+  try {
+    const store = getSessionStorage();
+    if (!store) return null;
+    const value = store.getItem(key);
+    return typeof value === "string" ? value : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeSessionValue(key: string, value: string): void {
+  try {
+    const store = getSessionStorage();
+    if (store) store.setItem(key, value);
+  } catch {
+    // Storage can be blocked or full; the in-memory id still works.
+  }
+}
+
+/**
+ * The visit id: 16 lowercase hex characters, generated once per tab and kept
+ * in sessionStorage. The same value is reused for every event of the visit.
+ */
+export function getSessionId(): string {
+  try {
+    if (cachedSessionId) return cachedSessionId;
+    const existing = readSessionValue(SID_STORAGE_KEY);
+    if (existing && SESSION_ID_PATTERN.test(existing)) {
+      cachedSessionId = existing;
+      return cachedSessionId;
+    }
+    cachedSessionId = randomHex(8);
+    writeSessionValue(SID_STORAGE_KEY, cachedSessionId);
+    return cachedSessionId;
+  } catch {
+    if (!cachedSessionId) cachedSessionId = randomHex(8);
+    return cachedSessionId;
+  }
+}
+
+/**
+ * Keeps only a few short scalar props under plain lowercase keys; anything
+ * else (free text blobs, nested objects, arrays, long strings) is dropped
+ * before it is sent.
+ */
+function sanitizeProps(input: unknown): Record<string, string | number | boolean> {
+  const out: Record<string, string | number | boolean> = {};
+  if (!input || typeof input !== "object" || Array.isArray(input)) return out;
+  const source = input as Record<string, unknown>;
+  let kept = 0;
+  for (const key of Object.keys(source)) {
+    if (kept >= MAX_PROP_KEYS) break;
+    if (!PROP_KEY_PATTERN.test(key)) continue;
+    const value = source[key];
+    if (typeof value === "string") {
+      const trimmed = value.trim();
+      if (!trimmed) continue;
+      out[key] = trimmed.slice(0, MAX_PROP_STRING);
+    } else if (typeof value === "number") {
+      if (!Number.isFinite(value)) continue;
+      out[key] = value;
+    } else if (typeof value === "boolean") {
+      out[key] = value;
+    } else {
+      continue;
+    }
+    kept += 1;
+  }
+  return out;
+}
+
+/** Accepts either `path` or the legacy `page_path` field. */
+function pickPath(input: Record<string, unknown>): unknown {
+  if (typeof input.path === "string" && input.path) return input.path;
+  return input.page_path;
+}
+
+/**
+ * Fire-and-forget POST to the site's own Worker. Uses `fetch(keepalive)` and
+ * falls back to `navigator.sendBeacon`; failures (offline, 4xx, 5xx) are
+ * swallowed, never retried and never logged.
+ */
+function postEvent(body: Record<string, unknown>): void {
+  const win = getBrowserWindow();
+  if (!win) return;
+
+  let payload = "";
+  try {
+    payload = JSON.stringify(body);
+  } catch {
+    return;
+  }
+  if (!payload) return;
+
+  try {
+    if (typeof win.fetch === "function") {
+      const result = win.fetch(EVENTS_ENDPOINT, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: payload,
+        keepalive: true,
+        credentials: "same-origin",
+      });
+      if (result && typeof result.then === "function") {
+        result.then(undefined, () => {
+          // Network failure: nothing to do, and nothing to retry.
+        });
+      }
+      return;
+    }
+  } catch {
+    // Fall through to sendBeacon.
+  }
+
+  try {
+    const nav = win.navigator;
+    if (nav && typeof nav.sendBeacon === "function") {
+      const BlobCtor = (globalThis as unknown as { Blob?: BlobConstructorLike }).Blob;
+      const data = typeof BlobCtor === "function"
+        ? new BlobCtor([payload], { type: "application/json" })
+        : payload;
+      nav.sendBeacon(EVENTS_ENDPOINT, data);
+    }
+  } catch {
+    // Measurement must never break the page.
+  }
+}
+
+/**
+ * The one reporter. Reports `name` exactly once: ring buffer, analytics
+ * platforms (GA4/Plausible), and this site's own endpoint. Never throws.
+ */
+export function trackEvent(name: string, options: TrackEventOptions = {}): void {
+  try {
+    if (typeof name !== "string" || !EVENT_NAME_PATTERN.test(name)) return;
+    const win = getBrowserWindow();
+    if (!win) return; // SSR / static build: nothing to report.
+
+    const opts = options ?? {};
+    const path = resolvePagePath(opts.path).slice(0, MAX_PATH_LENGTH);
+    const props = sanitizeProps(opts.props);
+    const sid = typeof opts.sid === "string" && SESSION_ID_PATTERN.test(opts.sid.trim())
+      ? opts.sid.trim()
+      : getSessionId();
+    const at = new Date().toISOString();
+
+    // 1. In-page buffer (preview and production).
+    try {
+      if (!Array.isArray(win.__shipsiteEvents)) win.__shipsiteEvents = [];
+      const buffer = win.__shipsiteEvents as Array<Record<string, unknown>>;
+      if (buffer.length < MAX_BUFFERED_EVENTS) buffer.push({ name, path, at });
+    } catch {
+      // Buffer is best-effort only.
+    }
+
+    // 2. The analytics platforms the page loaded. `page_view` is skipped on
+    //    purpose: GA4 and Plausible already count page views themselves.
+    if (name !== "page_view") {
+      try {
+        const platformProps = { ...props, page_path: path };
+        if (typeof win.gtag === "function") {
+          win.gtag("event", name, platformProps);
+        } else if (Array.isArray(win.dataLayer)) {
+          win.dataLayer.push({ event: name, ...platformProps });
+        }
+        if (typeof win.plausible === "function") {
+          win.plausible(name, { props });
+        }
+      } catch {
+        // Platform forwarding is best-effort only.
+      }
+    }
+
+    // 3. This site's own record (D1 `shipsite_events`).
+    postEvent({ name, path, props, sid });
+  } catch {
+    // Measurement must never break a calculation.
+  }
+}
+
+/**
+ * Where the visit came from, computed once per page view: `entrance` is true
+ * when the referrer is empty or another host and the page is not a reload.
+ * Only the referring host (never the full address) and utm_source are kept.
+ */
+function detectEntrance(win: AnalyticsWindow): Record<string, unknown> {
+  const props: Record<string, unknown> = {};
+  try {
+    const doc = win.document;
+    const referrer = doc && typeof doc.referrer === "string" ? doc.referrer : "";
+    let referrerHost = "";
+    if (referrer) {
+      try {
+        const UrlCtor = (globalThis as unknown as {
+          URL?: new (input: string) => { hostname?: string };
+        }).URL;
+        if (typeof UrlCtor === "function") {
+          referrerHost = new UrlCtor(referrer).hostname ?? "";
+        }
+      } catch {
+        referrerHost = "";
+      }
+    }
+    const selfHost = win.location && typeof win.location.hostname === "string"
+      ? win.location.hostname
+      : "";
+
+    let reloaded = false;
+    try {
+      const perf = win.performance;
+      const entries = perf && typeof perf.getEntriesByType === "function"
+        ? perf.getEntriesByType("navigation")
+        : [];
+      reloaded = !!entries && entries.length > 0 && entries[0].type === "reload";
+    } catch {
+      reloaded = false;
+    }
+
+    if (reloaded) return props;
+    const external = !!referrerHost && referrerHost !== selfHost;
+    if (referrerHost && !external) return props; // internal navigation
+
+    props.entrance = true;
+    if (external) props.referrer = referrerHost.slice(0, MAX_PROP_STRING);
+
+    const search = win.location && typeof win.location.search === "string" ? win.location.search : "";
+    if (search) {
+      const match = /[?&]utm_source=([^&#]*)/.exec(search);
+      if (match && match[1]) {
+        let source = match[1];
+        try {
+          source = decodeURIComponent(source);
+        } catch {
+          // Keep the raw value.
+        }
+        if (source) props.utm_source = source.slice(0, MAX_PROP_STRING);
+      }
+    }
+  } catch {
+    // Entrance detection is best-effort only.
+  }
+  return props;
+}
+
+/**
+ * Reports `page_view` at most once per path per tab (an in-page guard plus a
+ * sessionStorage marker), so a page never reports the same view twice.
+ */
+export function trackPageView(options: PageViewOptions = {}): void {
   try {
     const win = getBrowserWindow();
     if (!win) return;
 
-    if (typeof win.gtag === "function") {
-      win.gtag("event", eventName, payload);
-      return;
-    }
+    const opts = options ?? {};
+    const path = resolvePagePath(opts.path).slice(0, MAX_PATH_LENGTH);
+    if (reportedPageViews.has(path)) return;
+    reportedPageViews.add(path);
 
-    if (Array.isArray(win.dataLayer)) {
-      win.dataLayer.push({ event: eventName, ...payload });
-    }
+    const marker = PAGE_VIEW_STORAGE_PREFIX + path;
+    if (readSessionValue(marker)) return;
+    writeSessionValue(marker, "1");
+
+    trackEvent("page_view", {
+      path,
+      props: { ...detectEntrance(win), ...sanitizeProps(opts.props) },
+    });
   } catch {
-    // Analytics must never break a calculation.
+    // Measurement must never break the page.
   }
 }
 
@@ -154,12 +534,12 @@ function emit(eventName: string, payload: Record<string, unknown>): void {
 export function trackCalcStart(input: CalcStartInput): void {
   try {
     const raw = (input ?? {}) as unknown as Record<string, unknown>;
-    const payload: Record<string, unknown> = {
+    const props: Record<string, unknown> = {
+      ...CALC_PROP_DEFAULTS,
       calculator: normalizeCalculator(raw.calculator),
-      page_path: resolvePagePath(raw.page_path),
       ...collectExtras(raw, RESERVED_START_KEYS),
     };
-    emit(CALC_EVENTS.start, payload);
+    trackEvent(CALC_EVENTS.start, { path: pickPath(raw), props });
   } catch {
     // Swallow: tracking is best-effort only.
   }
@@ -174,25 +554,25 @@ export function trackCalcResult(input: CalcResultInput): void {
   try {
     const raw = (input ?? {}) as unknown as Record<string, unknown>;
     const status: CalcResultStatus = raw.status === "error" ? "error" : "success";
-    const payload: Record<string, unknown> = {
+    const props: Record<string, unknown> = {
+      ...CALC_PROP_DEFAULTS,
       calculator: normalizeCalculator(raw.calculator),
       status,
-      page_path: resolvePagePath(raw.page_path),
     };
 
     if (status === "error") {
-      payload.error_reason = normalizeReason(raw.reason);
+      props.error_reason = normalizeReason(raw.reason);
     } else {
       if (typeof raw.value === "number" && Number.isFinite(raw.value)) {
-        payload.value = raw.value;
+        props.value = raw.value;
       }
       if (typeof raw.unit === "string" && raw.unit.trim()) {
-        payload.unit = raw.unit.trim();
+        props.unit = raw.unit.trim();
       }
     }
 
-    Object.assign(payload, collectExtras(raw, RESERVED_RESULT_KEYS));
-    emit(CALC_EVENTS.result, payload);
+    Object.assign(props, collectExtras(raw, RESERVED_RESULT_KEYS));
+    trackEvent(CALC_EVENTS.result, { path: pickPath(raw), props });
   } catch {
     // Swallow: tracking is best-effort only.
   }
