@@ -1,0 +1,56 @@
+---
+/**
+ * SiteEvents — one page_view per page load.
+ *
+ * The shared layout mounts this once, so every page (src/pages/zh/** too)
+ * reports its measurement. The component renders no markup: the only thing it
+ * adds to the page is one bundled script that calls the site's single
+ * reporting helper. The script runs on production builds only —
+ * import.meta.env.PROD is true for every `astro build` (preview and production
+ * alike) and false in `astro dev`.
+ */
+---
+
+<script>
+  import { trackSiteEvent } from "../lib/site-events";
+
+  /** page_view props: the path, plus the entrance facts when this view opens a visit. */
+  function pageViewProps(): Record<string, string | boolean> {
+    const props: Record<string, string | boolean> = { path: window.location.pathname };
+    try {
+      const nav = performance.getEntriesByType("navigation")[0] as
+        | PerformanceNavigationTiming
+        | undefined;
+      const reloaded = nav ? nav.type === "reload" : false;
+
+      let referrerHost = "";
+      if (document.referrer) {
+        try {
+          referrerHost = new URL(document.referrer).hostname;
+        } catch {
+          referrerHost = "";
+        }
+      }
+      const fromThisSite = referrerHost !== "" && referrerHost === window.location.hostname;
+
+      if (!reloaded && !fromThisSite) {
+        props.entrance = true;
+        if (referrerHost) props.referrer = referrerHost;
+        const utmSource = new URLSearchParams(window.location.search).get("utm_source");
+        if (utmSource) props.utm_source = utmSource;
+      }
+    } catch {
+      // Keep the plain {path} page_view when the browser refuses the details.
+    }
+    return props;
+  }
+
+  if (import.meta.env.PROD) {
+    // One page_view per page load, even if the component is ever mounted twice.
+    const flags = window as unknown as Record<string, boolean | undefined>;
+    if (!flags.__shipsitePageViewSent) {
+      flags.__shipsitePageViewSent = true;
+      trackSiteEvent("page_view", pageViewProps());
+    }
+  }
+</script>
