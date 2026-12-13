@@ -1,0 +1,27 @@
+// Cloudflare Pages configuration for pvfcalculator.com (Astro static build -> dist/).
+//
+// Required environment values
+//   production : NEXT_PUBLIC_BUILD_ENV=production  -> analytics tags are injected on the live site
+//   preview    : NEXT_PUBLIC_BUILD_ENV=development (or unset) -> no third-party analytics scripts
+//
+// Remote D1 migrations (schema lives in migrations/, applied to both environments)
+//   npx wrangler d1 migrations apply pvfcalculator-events --remote --env preview
+//   npx wrangler d1 migrations apply pvfcalculator-events --remote --env production
+//
+// The D1 binding below is mandatory for POST /api/_site/events and must never be
+// removed, commented out or made conditional to make a deploy pass. If a deploy
+// fails, fix the surrounding configuration from the build log instead.
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "pvfcalculator",
+  "compatibility_date": "2025-01-01",
+  "pages_build_output_dir": "dist",
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "pvfcalculator-events",
+      "database_id": "00000000-0000-0000-0000-000000000000",
+      "migrations_dir": "migrations"
+    }
+  ]
+}
