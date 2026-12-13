@@ -8,6 +8,9 @@
  * reporting helper. The script runs on production builds only —
  * import.meta.env.PROD is true for every `astro build` (preview and production
  * alike) and false in `astro dev`.
+ *
+ * The bundled script is deliberately plain JavaScript: the build processes it
+ * as-is, so no type annotation can fail the deploy.
  */
 ---
 
@@ -15,12 +18,10 @@
   import { trackSiteEvent } from "../lib/site-events";
 
   /** page_view props: the path, plus the entrance facts when this view opens a visit. */
-  function pageViewProps(): Record<string, string | boolean> {
-    const props: Record<string, string | boolean> = { path: window.location.pathname };
+  function pageViewProps() {
+    const props = { path: window.location.pathname };
     try {
-      const nav = performance.getEntriesByType("navigation")[0] as
-        | PerformanceNavigationTiming
-        | undefined;
+      const nav = performance.getEntriesByType("navigation")[0];
       const reloaded = nav ? nav.type === "reload" : false;
 
       let referrerHost = "";
@@ -47,7 +48,7 @@
 
   if (import.meta.env.PROD) {
     // One page_view per page load, even if the component is ever mounted twice.
-    const flags = window as unknown as Record<string, boolean | undefined>;
+    const flags = window;
     if (!flags.__shipsitePageViewSent) {
       flags.__shipsitePageViewSent = true;
       trackSiteEvent("page_view", pageViewProps());
