@@ -1,5 +1,6 @@
 ---
 import Base from "../layouts/Base.astro";
+import FittingWeightTable from "../components/FittingWeightTable.astro";
 
 const title = "Flange & Pipe Fitting Weight Calculators | ASME B16.5/B16.9";
 const description = "Free ASME B16.5 and B16.9 weight calculators: flange, elbow, tee and reducer weights in kg or lb for carbon, stainless and alloy steel. No signup. pvfcalculator.com";
@@ -333,6 +334,174 @@ const breadcrumbItems = [{ name: "Home", url: "/" }];
             </div>
           </a>
         ))}
+      </div>
+    </div>
+  </section>
+
+  <!-- Butt Weld Fitting Weight Table -->
+  <section id="fitting-weight-table" class="scroll-mt-24 py-12">
+    <div class="max-w-6xl mx-auto px-4">
+      <div class="mb-6 text-center">
+        <p class="text-xs font-semibold uppercase tracking-widest accent-text">Reference Data</p>
+        <h2 class="mt-2 text-2xl font-bold text-theme-primary sm:text-3xl">Butt weld fitting weight table</h2>
+        <p class="mx-auto mt-2 max-w-3xl text-sm leading-relaxed text-theme-secondary">
+          Baseline butt weld fitting weight by size for ASME B16.9 fittings — long-radius 90° and 45° elbows,
+          equal tees and concentric reducers, NPS 1/2" through 24", in kilograms per piece. This is the starting
+          point every pipe fittings weight calculator on this site uses: read the reference value for your size,
+          then open the matching tool to adjust schedule, material and density for the exact weight.
+        </p>
+      </div>
+      <FittingWeightTable />
+    </div>
+  </section>
+
+  <!-- What the table assumes -->
+  <section class="py-12">
+    <div class="max-w-6xl mx-auto px-4">
+      <div class="mb-6 text-center">
+        <p class="text-xs font-semibold uppercase tracking-widest accent-text">Basis</p>
+        <h2 class="mt-2 text-2xl font-bold text-theme-primary sm:text-3xl">What the table assumes</h2>
+        <p class="mx-auto mt-2 max-w-3xl text-theme-secondary">
+          The ASME B16.9 fitting weight values above are only comparable when three assumptions are stated:
+          wall thickness series, material, and end preparation.
+        </p>
+      </div>
+
+      <div class="grid gap-5 md:grid-cols-3">
+        <div class="card card-accent relative">
+          <div class="font-mono text-3xl font-semibold accent-text">01</div>
+          <h3 class="mt-4 text-lg font-bold text-theme-primary">Schedule (wall thickness)</h3>
+          <p class="mt-2 text-sm leading-relaxed text-theme-secondary">
+            Every value is SCH 40 wall per ASME B36.10M. SCH STD is dimensionally identical to SCH 40, so the
+            same baseline applies; SCH 10, 80, 160 and XXS all carry different wall thicknesses and therefore
+            different weights. Fitting metal is a wall-thickness effect, not a bore effect — the outside diameter
+            is fixed by NPS, so a heavier schedule only adds metal.
+          </p>
+        </div>
+
+        <div class="card card-accent relative">
+          <div class="font-mono text-3xl font-semibold accent-text">02</div>
+          <h3 class="mt-4 text-lg font-bold text-theme-primary">Material (density)</h3>
+          <p class="mt-2 text-sm leading-relaxed text-theme-secondary">
+            Values assume carbon steel — ASTM A234 WPB fittings on A106 pipe, density 7,850 kg/m³. Stainless
+            grades such as A403 WP304/WP316 and alloy grades such as WP11/WP22 change the weight only through
+            density, so the same geometry in 316 stainless (≈ 7,980 kg/m³) comes out about 1.7% heavier and
+            duplex or high-alloy grades differ by a similar small margin.
+          </p>
+        </div>
+
+        <div class="card card-accent relative">
+          <div class="font-mono text-3xl font-semibold accent-text">03</div>
+          <h3 class="mt-4 text-lg font-bold text-theme-primary">Facing and end preparation</h3>
+          <p class="mt-2 text-sm leading-relaxed text-theme-secondary">
+            These are butt weld (bevel end) fittings — there is no flange facing allowance. No raised face, no
+            gasket face, no flange hub and no bolt-circle metal is included. Weights are for bevel-ended elbows,
+            tees and reducers as supplied for welding; a flanged spool piece would need the flange weight from the
+            flange calculator added on top.
+          </p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Which calculator to open -->
+  <section class="py-12">
+    <div class="max-w-6xl mx-auto px-4">
+      <div class="mb-6 text-center">
+        <p class="text-xs font-semibold uppercase tracking-widest accent-text">Exact Values</p>
+        <h2 class="mt-2 text-2xl font-bold text-theme-primary sm:text-3xl">Which calculator to open for the exact weight</h2>
+        <p class="mx-auto mt-2 max-w-3xl text-theme-secondary">
+          The table gives one baseline row per size. Pick the calculator that matches the fitting on your drawing
+          and it applies the schedule factor, material density and geometry for you.
+        </p>
+      </div>
+
+      <div class="grid gap-5 sm:grid-cols-2">
+        <a href="/elbow-weight-calculator/" class="card card-accent group block">
+          <h3 class="text-lg font-bold text-theme-primary">Elbow weight calculator</h3>
+          <p class="mt-2 text-sm leading-relaxed text-theme-secondary">
+            90° long and short radius plus 45° long radius elbows — the elbow column of the table, recalculated
+            for SCH 10 through XXS and for stainless or alloy steel.
+          </p>
+          <span class="mt-4 inline-flex items-center gap-1 text-sm font-semibold accent-text">Open elbow calculator →</span>
+        </a>
+
+        <a href="/tee-weight-calculator/" class="card card-accent group block">
+          <h3 class="text-lg font-bold text-theme-primary">Tee weight calculator</h3>
+          <p class="mt-2 text-sm leading-relaxed text-theme-secondary">
+            Equal tees and reducing tees with run/branch validation — use it when the branch outlet is smaller
+            than the run, which the single equal-tee column cannot represent.
+          </p>
+          <span class="mt-4 inline-flex items-center gap-1 text-sm font-semibold accent-text">Open tee calculator →</span>
+        </a>
+
+        <a href="/reducer-weight-calculator/" class="card card-accent group block">
+          <h3 class="text-lg font-bold text-theme-primary">Reducer weight calculator</h3>
+          <p class="mt-2 text-sm leading-relaxed text-theme-secondary">
+            Concentric and eccentric reducers by large × small size pair — choose the actual combination instead
+            of the nearest pair listed in the table.
+          </p>
+          <span class="mt-4 inline-flex items-center gap-1 text-sm font-semibold accent-text">Open reducer calculator →</span>
+        </a>
+
+        <a href="/asme-b16-9-fitting-dimensions/" class="card card-accent group block">
+          <h3 class="text-lg font-bold text-theme-primary">ASME B16.9 fitting dimensions</h3>
+          <p class="mt-2 text-sm leading-relaxed text-theme-secondary">
+            Center-to-end, end-to-end and OD dimensions in millimetres for every B16.9 elbow, tee and reducer —
+            the geometry behind the ASME B16.9 fitting weight numbers in the table.
+          </p>
+          <span class="mt-4 inline-flex items-center gap-1 text-sm font-semibold accent-text">Open dimension chart →</span>
+        </a>
+      </div>
+    </div>
+  </section>
+
+  <!-- How fitting weight scales with schedule -->
+  <section class="py-12">
+    <div class="max-w-6xl mx-auto px-4">
+      <div class="card card-accent relative">
+        <div class="mb-3 flex items-center gap-2">
+          <div class="h-8 w-1 rounded-full accent-bg"></div>
+          <h2 class="text-2xl font-bold text-theme-primary">How fitting weight scales with schedule</h2>
+        </div>
+        <div class="space-y-3 text-sm leading-relaxed text-theme-secondary">
+          <p>
+            Fitting weight grows with wall thickness, not with bore. ASME B16.9 fixes the outside diameter for each
+            NPS, so moving from SCH 40 to SCH 80 or XXS only thickens the wall. The metal cross-section of a pipe or
+            fitting wall is A = π · t · (OD − t), where t is the wall thickness and OD the outside diameter — which
+            means weight scales roughly linearly with t for thin walls and slightly faster as the wall gets heavy,
+            because the mean diameter of the metal also moves inward.
+          </p>
+          <p>
+            In practice that gives a simple rule for the elbow tee reducer weight numbers in the table: on common
+            sizes SCH 80 and SCH XS land around 1.4–1.6 × the SCH 40 value, SCH 160 around 2.5 ×, and XXS can exceed
+            3 × on small sizes. The ratio is not one constant across the size range — heavy schedules add
+            proportionally more metal on small NPS than on large NPS — so always apply the schedule factor at the
+            size you are actually buying rather than scaling a single number.
+          </p>
+          <p>
+            Elbows and tees also carry more metal than the equivalent length of straight pipe, because B16.9 thickens
+            the wall at the bend and reinforces the tee crotch; reducers taper between two bores. That is why this
+            table lists finished fitting weights rather than pipe weights, and why the calculator — not a manual
+            multiplication — is the reliable route to a procurement or freight number.
+          </p>
+          <p class="text-xs text-theme-muted">
+            All values are theoretical and within ±2% of typical manufacturer catalog figures. B16.9 permits
+            tolerances on wall thickness and center-to-end dimensions, so confirm against the mill test certificate
+            or supplier catalog for lifting and shipping guarantees.
+          </p>
+        </div>
+        <div class="mt-5 flex flex-col gap-3 sm:flex-row">
+          <a href="/elbow-weight-calculator/" class="accent-bg hover:opacity-90 rounded-xl px-6 py-3 text-center text-sm font-semibold shadow-lg transition" style="color: #07090c;">
+            Calculate elbow weight
+          </a>
+          <a href="/tee-weight-calculator/" class="rounded-xl border border-theme bg-theme-secondary px-6 py-3 text-center text-sm font-semibold text-theme-primary transition hover:bg-theme-tertiary">
+            Calculate tee weight
+          </a>
+          <a href="/reducer-weight-calculator/" class="rounded-xl border border-theme bg-theme-secondary px-6 py-3 text-center text-sm font-semibold text-theme-primary transition hover:bg-theme-tertiary">
+            Calculate reducer weight
+          </a>
+        </div>
       </div>
     </div>
   </section>
