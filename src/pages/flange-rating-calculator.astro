@@ -1,0 +1,434 @@
+---
+import Base from '../layouts/Base.astro';
+import FaqJsonLd from '../components/FaqJsonLd.astro';
+import {
+  MATERIAL_GROUPS,
+  RATING_SCOPE,
+  getRatingsByCelsius,
+  minClassForPressure,
+} from '../lib/flange-rating-calculations';
+
+const title = "Flange Rating Calculator (ASME B16.5) | Class 150-2500 Pressure-Temperature";
+const description =
+  "Free ASME B16.5 flange rating calculator: material group + design temperature to the allowable pressure of Class 150-2500 in psi and bar, plus the minimum class you need. No signup.";
+const canonical = "https://pvfcalculator.com/flange-rating-calculator/";
+
+// Server-rendered default state (Group 1.1, 38 °C, 20 bar) so the rating table
+// is present in the HTML before the client script runs.
+const initialGroup = '1.1';
+const initialTempC = 38;
+const initialRating = getRatingsByCelsius(initialGroup, initialTempC);
+const initialSelection = minClassForPressure(initialGroup, initialTempC, 20, 'bar');
+const initialRows = initialRating.classes.map((entry) => ({
+  cls: entry.cls,
+  psi: entry.psi,
+  bar: entry.bar.toFixed(1),
+  meets: entry.bar + 1e-6 >= initialSelection.targetBar,
+  isMinimum: initialSelection.minimumClass === entry.cls,
+}));
+
+const faqs = [
+  {
+    question: "How do I determine which flange class I need?",
+    answer:
+      "Four steps. First, find your material group in ASME B16.5 Table 1 — A105 and WCB carbon steel sit in group 1.1. Second, take the design temperature of the line. Third, read the pressure-temperature rating for that group at the next-higher tabulated temperature. Fourth, pick the smallest class whose allowable pressure is at least the design pressure. Group 1.1 at 38 °C is rated 285 psi (about 19.7 bar) in Class 150 and 740 psi (51 bar) in Class 300, so a 20 bar design at 38 °C needs Class 300.",
+  },
+  {
+    question: "What is the difference between ASME B16.5 and ASME B16.47?",
+    answer:
+      "ASME B16.5 covers flanges from NPS 1/2 through NPS 24 in Classes 150, 300, 600, 900, 1500 and 2500, with material groups numbered like 1.1 or 2.2. ASME B16.47 covers large-diameter flanges from NPS 26 through NPS 60 in Series A and Series B, each with its own dimensional tables, its own material group numbering and its own pressure-temperature ratings. A B16.5 rating cannot be transferred to a B16.47 flange of the same nominal size and class, which is why this calculator deliberately stops at B16.5.",
+  },
+  {
+    question: "How does temperature affect the class rating of a flange?",
+    answer:
+      "Allowable pressure falls as temperature rises, because the allowable stress of the flange material falls. For group 1.1 carbon steel, Class 150 is rated 285 psi at 38 °C, 260 psi at 93 °C, 170 psi at 260 °C and only 20 psi at 538 °C. A flange chosen on its cold rating can therefore be under-rated on a hot line even though the class number stamped on it never changes — always rate at the design temperature, not at ambient.",
+  },
+  {
+    question: "Can the calculator result replace an engineering design review?",
+    answer:
+      "No. The tool reproduces the ASME B16.5 Table 2 ratings for the flange material itself, but the governing rating of a bolted joint also depends on the gasket and bolting selected, external loads and moments, cyclic service, corrosion allowance, and the code edition in force for the project. Use it to screen classes, size a line or cross-check a specification, then have the final selection confirmed by the engineer of record against the current standard.",
+  },
+  {
+    question: "What happens if the design temperature falls between two table values?",
+    answer:
+      "The next-higher tabulated node is used. ASME B16.5 Table 2 lists ratings at discrete temperatures, and because allowable pressure falls as temperature rises, stepping up to the next node is conservative — it never overstates the rating. The calculator states which node governed the result. Temperatures above the top tabulated value or below the bottom one are reported as out of range instead of being extrapolated.",
+  },
+  {
+    question: "Which material groups are covered?",
+    answer:
+      "Groups 1.1, 1.2, 1.3 and 1.4 (carbon steels) and groups 2.1, 2.2 and 2.3 (304/304L, 316/316L and 321/347 stainless steels). Material groups outside this list — for example the higher alloy and nickel-alloy groups in B16.5 Table 1 — are not included yet. Group membership is defined by product specification in ASME B16.5 Table 1, so confirm your grade there before relying on a group number.",
+  },
+];
+
+const appJsonLd = {
+  "@context": "https://schema.org",
+  "@type": "WebApplication",
+  "name": "Flange Rating Calculator (ASME B16.5)",
+  "url": canonical,
+  "applicationCategory": "EngineeringApplication",
+  "operatingSystem": "Any (web browser)",
+  "description": description,
+  "dateModified": "2026-12-13",
+  "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
+  "provider": { "@type": "Organization", "name": "pvfcalculator.com", "url": "https://pvfcalculator.com/" },
+};
+
+const breadcrumbItems = [
+  { name: "Home", url: "/" },
+  { name: "Flange Rating Calculator", url: "/flange-rating-calculator/" },
+];
+---
+
+<Base
+  title={title}
+  description={description}
+  canonical={canonical}
+  jsonLd={[appJsonLd]}
+  breadcrumbItems={breadcrumbItems}
+  ctaHref="#tool"
+  lastModified="2026-12-13"
+>
+  <!-- Hero -->
+  <section class="relative overflow-hidden py-10 sm:py-14">
+    <div class="absolute -top-40 right-0 h-80 w-80 rounded-full bg-amber-400/10 blur-3xl"></div>
+    <div class="absolute -bottom-40 left-0 h-80 w-80 rounded-full bg-amber-500/10 blur-3xl"></div>
+    <div class="relative max-w-4xl mx-auto px-4 text-center">
+      <nav class="mb-3 text-xs text-theme-muted">
+        <a href="/" class="hover:text-theme-primary">Home</a>
+        <span class="mx-1">/</span>
+        <span class="text-theme-primary">Flange Rating Calculator</span>
+      </nav>
+      <h1 class="text-3xl font-extrabold tracking-tight text-theme-primary sm:text-4xl">Flange Rating Calculator (ASME B16.5)</h1>
+      <p class="mt-4 text-base leading-relaxed text-theme-secondary sm:text-lg">
+        To determine a flange rating, pick the ASME B16.5 material group, take the design temperature,
+        look up the pressure&ndash;temperature table, then choose the smallest Class 150&ndash;2500 whose
+        allowable pressure meets or exceeds the design pressure. This calculator is free, needs no signup,
+        and uses ASME B16.5 Table 2 data; B16.47 flanges are not covered.
+      </p>
+      <p class="mt-2 text-sm text-theme-muted">
+        Class 150, 300, 600, 900, 1500 and 2500 allowable pressures in psi and bar, plus the minimum class for your design pressure.
+      </p>
+    </div>
+  </section>
+
+  <!-- Tool -->
+  <section id="tool" class="pb-10">
+    <div class="max-w-4xl mx-auto px-4">
+      <div class="card card-accent">
+        <h2 class="text-xl font-bold text-theme-primary">Pressure&ndash;temperature rating tool</h2>
+        <p class="mt-1 text-sm text-theme-secondary">
+          Choose the B16.5 material group and the design temperature. The table lists the maximum allowable
+          pressure of every class at the governing table node; add a design pressure to see the smallest
+          class that is rated for it.
+        </p>
+
+        <div class="mt-5 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          <div class="sm:col-span-2">
+            <label for="ratingGroup" class="mb-1 block text-sm font-semibold text-theme-secondary">Material group (ASME B16.5 Table 1)</label>
+            <select id="ratingGroup" class="field w-full rounded-lg px-3 py-2 text-sm">
+              {MATERIAL_GROUPS.map((group) => (
+                <option value={group.id} selected={group.id === initialGroup}>{group.label}</option>
+              ))}
+            </select>
+          </div>
+          <div>
+            <label for="ratingTemp" class="mb-1 block text-sm font-semibold text-theme-secondary">Design temperature</label>
+            <div class="flex gap-2">
+              <input
+                id="ratingTemp"
+                type="number"
+                step="1"
+                value={String(initialTempC)}
+                class="field w-full rounded-lg px-3 py-2 text-sm"
+              />
+              <select id="ratingTempUnit" class="field rounded-lg px-2 py-2 text-sm" aria-label="Temperature unit">
+                <option value="C" selected>&deg;C</option>
+                <option value="F">&deg;F</option>
+              </select>
+            </div>
+          </div>
+          <div>
+            <label for="ratingPressure" class="mb-1 block text-sm font-semibold text-theme-secondary">Design pressure</label>
+            <div class="flex gap-2">
+              <input
+                id="ratingPressure"
+                type="number"
+                min="0"
+                step="0.1"
+                value="20"
+                class="field w-full rounded-lg px-3 py-2 text-sm"
+              />
+              <select id="ratingPressureUnit" class="field rounded-lg px-2 py-2 text-sm" aria-label="Pressure unit">
+                <option value="bar" selected>bar</option>
+                <option value="psi">psi</option>
+                <option value="MPa">MPa</option>
+              </select>
+            </div>
+          </div>
+        </div>
+
+        <div class="mt-5 rounded-xl border border-theme bg-theme-tertiary p-4">
+          <p id="ratingSummary" class="text-sm font-semibold text-theme-primary" aria-live="polite">{initialRating.message}</p>
+          <p id="ratingNode" class="mt-1 text-xs text-theme-muted">
+            Governing node: {initialRating.nodeC} &deg;C / {initialRating.nodeF} &deg;F &middot; {initialRating.groupLabel}
+          </p>
+          <p id="ratingMinClass" class="mt-2 text-sm text-theme-secondary">{initialSelection.message}</p>
+        </div>
+
+        <div class="mt-4 overflow-x-auto">
+          <table class="w-full min-w-[520px] text-sm">
+            <thead>
+              <tr class="border-b border-theme bg-theme-secondary">
+                <th class="px-3 py-2.5 text-left font-semibold text-theme-primary">Class</th>
+                <th class="px-3 py-2.5 text-right font-semibold text-theme-primary">Allowable pressure (psi)</th>
+                <th class="px-3 py-2.5 text-right font-semibold text-theme-primary">Allowable pressure (bar)</th>
+                <th class="px-3 py-2.5 text-right font-semibold text-theme-primary">Design pressure</th>
+              </tr>
+            </thead>
+            <tbody id="ratingRows">
+              {initialRows.map((row) => (
+                <tr class={`border-b border-theme/50${row.isMinimum ? ' bg-theme-secondary' : ''}`}>
+                  <td class="px-3 py-2 font-mono font-semibold text-theme-primary">
+                    Class {row.cls}{row.isMinimum && <span class="accent-text"> &#9664; minimum</span>}
+                  </td>
+                  <td class="px-3 py-2 text-right font-mono text-theme-secondary">{row.psi}</td>
+                  <td class="px-3 py-2 text-right font-mono text-theme-secondary">{row.bar}</td>
+                  <td class="px-3 py-2 text-right">
+                    {row.meets ? <span class="accent-text font-semibold">meets</span> : <span class="text-theme-muted">below</span>}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+
+        <noscript>
+          <p class="mt-3 text-xs text-theme-muted">
+            JavaScript is disabled, so the table above shows the default state (Group 1.1, 38 &deg;C, 20 bar).
+            Enable JavaScript to change the material group, temperature or design pressure.
+          </p>
+        </noscript>
+
+        <p class="mt-3 text-xs text-theme-muted">
+          Allowable pressures are the maximum allowable working pressure of the flange per ASME B16.5 Table 2,
+          converted at 1 psi = 0.06894757 bar. A temperature between tabulated nodes is evaluated at the
+          next-higher node, which is conservative because allowable pressure falls as temperature rises.
+        </p>
+      </div>
+    </div>
+  </section>
+
+  <!-- Entity facts -->
+  <section class="pb-10">
+    <div class="max-w-4xl mx-auto px-4">
+      <div class="card">
+        <h2 class="text-lg font-bold text-theme-primary">What this flange rating calculator is</h2>
+        <ul class="mt-3 space-y-2 text-sm leading-relaxed text-theme-secondary">
+          <li>
+            <strong class="text-theme-primary">Free, no signup.</strong>
+            No account, email address or payment is needed to use the tool or read the rating tables.
+          </li>
+          <li>
+            <strong class="text-theme-primary">Data from ASME B16.5.</strong>
+            Allowable pressures come from the ASME B16.5 Table 2 pressure&ndash;temperature ratings for
+            material groups 1.1, 1.2, 1.3, 1.4, 2.1, 2.2 and 2.3.
+          </li>
+          <li>
+            <strong class="text-theme-primary">B16.5 only &mdash; not B16.47.</strong>
+            {RATING_SCOPE} B16.47 flanges have their own material groups and rating tables, so their ratings
+            cannot be read from this tool.
+          </li>
+          <li>
+            <strong class="text-theme-primary">No extrapolation.</strong>
+            Outside the tabulated temperature range the tool reports the limit instead of guessing; between
+            nodes it uses the next-higher, more conservative node.
+          </li>
+        </ul>
+      </div>
+    </div>
+  </section>
+
+  <!-- How it works -->
+  <section class="pb-10">
+    <div class="max-w-4xl mx-auto px-4">
+      <h2 class="text-2xl font-bold text-theme-primary">How the flange class is determined</h2>
+      <div class="mt-4 glass rounded-2xl p-6">
+        <ol class="list-decimal list-inside space-y-2 text-sm leading-relaxed text-theme-secondary">
+          <li>Find the <strong class="text-theme-primary">material group</strong> of the flange in ASME B16.5 Table 1 (A105 and WCB carbon steel are group 1.1).</li>
+          <li>Take the <strong class="text-theme-primary">design temperature</strong> of the line and round it up to the next tabulated node.</li>
+          <li>Read the <strong class="text-theme-primary">pressure&ndash;temperature rating</strong> for that group at that node from ASME B16.5 Table 2.</li>
+          <li>Choose the <strong class="text-theme-primary">smallest class</strong> whose allowable pressure is at least the design pressure &mdash; that is the minimum class for the duty.</li>
+        </ol>
+        <p class="mt-4 text-sm leading-relaxed text-theme-secondary">
+          The class number is not a pressure. Class 150 carbon steel is good for roughly 19.7 bar at ambient,
+          but only about 1.4 bar at 538 &deg;C, while Class 2500 at the same 538 &deg;C still allows about 124 bar.
+          The rating always has to be read at temperature.
+        </p>
+      </div>
+    </div>
+  </section>
+
+  <!-- FAQ -->
+  <section id="faq" class="pb-10">
+    <div class="max-w-4xl mx-auto px-4">
+      <h2 class="text-2xl font-bold text-theme-primary mb-4">Frequently Asked Questions</h2>
+      <div class="space-y-3">
+        {faqs.map((faq) => (
+          <details class="group glass rounded-xl px-5 py-4">
+            <summary class="flex cursor-pointer items-center justify-between font-semibold text-theme-primary">
+              {faq.question}
+              <svg class="h-5 w-5 accent-text transition-transform group-open:rotate-180" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7" /></svg>
+            </summary>
+            <p class="mt-3 text-sm leading-relaxed text-theme-secondary">{faq.answer}</p>
+          </details>
+        ))}
+      </div>
+    </div>
+  </section>
+
+  <!-- Related -->
+  <section class="pb-10 border-t border-theme pt-8">
+    <div class="max-w-4xl mx-auto px-4">
+      <h2 class="text-lg font-bold text-theme-primary mb-4">Related flange tools and tables</h2>
+      <div class="flex flex-wrap gap-3">
+        <a href="/flange-weight-calculator/" class="rounded-full border border-theme px-4 py-1.5 text-sm text-theme-primary hover:bg-theme-secondary transition">Flange Weight Calculator</a>
+        <a href="/asme-b16-5-flange-dimensions/" class="rounded-full border border-theme px-4 py-1.5 text-sm text-theme-primary hover:bg-theme-secondary transition">ASME B16.5 Flange Dimensions</a>
+        <a href="/flange-bolt-chart/" class="rounded-full border border-theme px-4 py-1.5 text-sm text-theme-primary hover:bg-theme-secondary transition">Flange Bolt Size Chart</a>
+        <a href="/flange-bolt-torque-calculator/" class="rounded-full border border-theme px-4 py-1.5 text-sm text-theme-primary hover:bg-theme-secondary transition">Flange Bolt Torque Calculator</a>
+        <a href="/pipe-schedule-chart/" class="rounded-full border border-theme px-4 py-1.5 text-sm text-theme-primary hover:bg-theme-secondary transition">Pipe Schedule Chart</a>
+      </div>
+    </div>
+  </section>
+
+  <!-- Disclaimer -->
+  <div class="max-w-4xl mx-auto px-4 pb-12">
+    <p class="disclaimer rounded-lg p-4 text-xs leading-relaxed">
+      <strong>Disclaimer:</strong> Allowable pressures are the ASME B16.5 Table 2 ratings of the flange material,
+      reproduced as a selection aid. The rating of an assembled joint also depends on gasket, bolting, external
+      loads, cyclic service and the code edition in force. Confirm the final class against the current ASME B16.5
+      and with the engineer of record before purchase or design use. B16.47 large-diameter flanges are not covered.
+    </p>
+    <p class="mt-4 text-xs text-theme-muted">Last updated: 2026-12-13 &middot; Ratings: ASME B16.5 Table 2.</p>
+  </div>
+</Base>
+
+<FaqJsonLd items={faqs} />
+
+<script>
+  import {
+    MATERIAL_GROUPS,
+    getRatingsByCelsius,
+    getRatingsByFahrenheit,
+    minClassForPressure,
+    minClassForPressureF,
+    type PressureUnit,
+  } from '../lib/flange-rating-calculations';
+
+  const groupSel = document.getElementById('ratingGroup') as HTMLSelectElement | null;
+  const tempInput = document.getElementById('ratingTemp') as HTMLInputElement | null;
+  const tempUnitSel = document.getElementById('ratingTempUnit') as HTMLSelectElement | null;
+  const pressInput = document.getElementById('ratingPressure') as HTMLInputElement | null;
+  const pressUnitSel = document.getElementById('ratingPressureUnit') as HTMLSelectElement | null;
+  const rowsBody = document.getElementById('ratingRows') as HTMLElement | null;
+  const summaryEl = document.getElementById('ratingSummary') as HTMLElement | null;
+  const nodeEl = document.getElementById('ratingNode') as HTMLElement | null;
+  const classEl = document.getElementById('ratingMinClass') as HTMLElement | null;
+
+  function fmtNumber(value: number, digits: number): string {
+    if (!Number.isFinite(value)) return '\u2014';
+    return value.toLocaleString('en-US', {
+      minimumFractionDigits: digits,
+      maximumFractionDigits: digits,
+    });
+  }
+
+  function readNumber(input: HTMLInputElement | HTMLSelectElement): number | null {
+    const raw = input.value.trim();
+    if (raw === '') return null;
+    const parsed = Number(raw);
+    return Number.isFinite(parsed) ? parsed : null;
+  }
+
+  function groupLabel(id: string): string {
+    const group = MATERIAL_GROUPS.find((entry) => entry.id === id);
+    return group ? group.label : `Group ${id}`;
+  }
+
+  function render(): void {
+    if (!groupSel || !tempInput || !tempUnitSel || !pressInput || !pressUnitSel || !rowsBody || !summaryEl || !nodeEl || !classEl) {
+      return;
+    }
+
+    const groupId = groupSel.value;
+    const useFahrenheit = tempUnitSel.value === 'F';
+    const temperature = readNumber(tempInput);
+
+    rowsBody.replaceChildren();
+
+    if (temperature === null) {
+      summaryEl.textContent = 'Enter a design temperature to list the allowable pressure of Class 150 to 2500.';
+      nodeEl.textContent = groupLabel(groupId);
+      classEl.textContent = '\u2014';
+      return;
+    }
+
+    const rating = useFahrenheit
+      ? getRatingsByFahrenheit(groupId, temperature)
+      : getRatingsByCelsius(groupId, temperature);
+
+    const target = readNumber(pressInput);
+    const targetUnit = pressUnitSel.value as PressureUnit;
+    const selection = target !== null && target > 0
+      ? (useFahrenheit
+          ? minClassForPressureF(groupId, temperature, target, targetUnit)
+          : minClassForPressure(groupId, temperature, target, targetUnit))
+      : null;
+
+    summaryEl.textContent = rating.message;
+    nodeEl.textContent = rating.ok && rating.nodeC !== null
+      ? `Governing node: ${rating.nodeC} \u00b0C / ${rating.nodeF} \u00b0F \u00b7 ${rating.groupLabel}`
+      : rating.groupLabel;
+    classEl.textContent = selection
+      ? selection.message
+      : 'Add a design pressure to see the smallest class that meets it.';
+
+    if (rating.classes.length === 0) {
+      const row = document.createElement('tr');
+      const cell = document.createElement('td');
+      cell.colSpan = 4;
+      cell.className = 'px-3 py-3 text-theme-secondary';
+      cell.textContent = 'No rating available for this temperature \u2014 see the message above.';
+      row.appendChild(cell);
+      rowsBody.appendChild(row);
+      return;
+    }
+
+    for (const entry of rating.classes) {
+      const meets = selection && Number.isFinite(selection.targetBar)
+        ? entry.bar + 1e-6 >= selection.targetBar
+        : null;
+      const isMinimum = Boolean(selection && selection.ok && selection.minimumClass === entry.cls);
+
+      const row = document.createElement('tr');
+      row.className = `border-b border-theme/50${isMinimum ? ' bg-theme-secondary' : ''}`;
+      row.innerHTML =
+        `<td class="px-3 py-2 font-mono font-semibold text-theme-primary">Class ${entry.cls}${isMinimum ? ' <span class="accent-text">\u25c0 minimum</span>' : ''}</td>` +
+        `<td class="px-3 py-2 text-right font-mono text-theme-secondary">${fmtNumber(entry.psi, 0)}</td>` +
+        `<td class="px-3 py-2 text-right font-mono text-theme-secondary">${fmtNumber(entry.bar, 1)}</td>` +
+        `<td class="px-3 py-2 text-right">${meets === null
+          ? '<span class="text-theme-muted">\u2014</span>'
+          : meets
+            ? '<span class="accent-text font-semibold">meets</span>'
+            : '<span class="text-theme-muted">below</span>'}</td>`;
+      rowsBody.appendChild(row);
+    }
+  }
+
+  groupSel?.addEventListener('change', render);
+  tempInput?.addEventListener('input', render);
+  tempUnitSel?.addEventListener('change', render);
+  pressInput?.addEventListener('input', render);
+  pressUnitSel?.addEventListener('change', render);
+
+  render();
+</script>
