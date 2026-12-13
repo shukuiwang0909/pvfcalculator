@@ -1,4 +1,4 @@
-﻿---
+---
 import Base from "../layouts/Base.astro";
 import { NPS_LIST, CLASS_DATA } from "../data/flange-dimensions";
 
@@ -56,7 +56,7 @@ const jsonLd = {
   "author": { "@type": "Organization", "name": "PVF Calculator" },
   "publisher": { "@type": "Organization", "name": "PVF Calculator" },
   "datePublished": "2024-01-01",
-  "dateModified": new Date().toISOString().split('T')[0],
+  "dateModified": "2026-12-13",
 };
 const faqSchema = {
   "@context": "https://schema.org",
@@ -75,7 +75,7 @@ const breadcrumbItems = [
 ];
 ---
 
-<Base title={title} description={description} canonical={canonical} jsonLd={[jsonLd, faqSchema]} breadcrumbItems={breadcrumbItems}>
+<Base title={title} description={description} canonical={canonical} jsonLd={[jsonLd, faqSchema]} breadcrumbItems={breadcrumbItems} lastModified="2026-12-13">
   <section class="relative overflow-hidden py-12 sm:py-16">
     <div class="max-w-7xl mx-auto px-4">
       <!-- Header -->
@@ -193,6 +193,13 @@ const breadcrumbItems = [
             </ul>
           </div>
         </div>
+
+        <p class="mt-6 text-sm leading-relaxed text-theme-secondary">
+          These tables give geometry only. Which class a line needs comes from the ASME B16.5
+          pressure&ndash;temperature rating &mdash; the
+          <a href="/flange-rating-calculator/" class="accent-text font-semibold hover:underline">flange pressure rating calculator</a>
+          returns the allowable pressure of Class 150&ndash;2500 for a material group at your design temperature.
+        </p>
       </div>
 
       <!-- Flange Types -->
@@ -268,4 +275,8 @@ const breadcrumbItems = [
       </div>
     </div>
   </section>
+
+  <div class="max-w-7xl mx-auto px-4 pb-8">
+    <p class="text-xs text-theme-muted">Last updated: 2026-12-13.</p>
+  </div>
 </Base>
