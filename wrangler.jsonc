@@ -11,13 +11,12 @@
       "database_name": "pvfcalculator-events",
       // Placeholder: the deploy agent resolves this to the real database of
       // the name above in the owner's account (finding it first, else
-      // creating it). Never omit this binding.
-      "database_id": "00000000-0000-0000-0000-000000000000",
-      // Every Cloudflare Pages check deploys a preview of its branch, and a
-      // preview deployment binds the same D1 database through this id. Keep
-      // it in step with `database_id` — the deploy agent resolves both to the
-      // real database of the name above.
-      "preview_database_id": "00000000-0000-0000-0000-000000000000"
+      // creating it). Never omit this binding and never invent another id.
+      //
+      // There is deliberately no `preview_database_id`: a preview deployment
+      // binds this same `database_id`, so a preview can never point at an
+      // all-zero database id that does not exist yet.
+      "database_id": "00000000-0000-0000-0000-000000000000"
     }
   ]
 }
