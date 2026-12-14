@@ -23,33 +23,38 @@
  * undefined) or when a platform is absent (known bots/crawlers are filtered
  * out before GA4 is created).
  *
- * Event schema (GA4 / GTM dataLayer)
- * --------------------------------
- * `calc_start` — fired when a user kicks off a calculation.
+ * Event schema
+ * ------------
+ * `task_start` — fired when a user kicks off a calculation.
  *   calculator  string  Calculator identifier, e.g. "flange_weight".
  *   page_path   string  Pathname where the calculation started.
  *   ...extra    any     Optional context (nps, class, schedule, material, ...).
  *
- * `calc_result` — fired when a calculation returns a result (or fails).
- *   calculator    string   Same identifier used in `calc_start`.
- *   status        string   "success" | "error".
- *   error_reason  string   Present only when status === "error"; always a
- *                          non-empty snake_case reason such as "invalid_input",
- *                          "out_of_range", "unsupported_size_class",
- *                          "missing_schedule" (falls back to "unknown_error").
- *   value         number   Optional computed weight/value (finite numbers only).
- *   unit          string   Optional unit for `value`, e.g. "kg" | "lb".
- *   page_path     string   Pathname where the result was produced.
- *   ...extra      any      Optional context passed through from the caller.
+ * `task_complete` — fired when a calculation returns a result.
+ *   calculator  string  Same identifier used in `task_start`.
+ *   status      string  "success".
+ *   value       number  Optional computed weight/value (finite numbers only).
+ *   unit        string  Optional unit for `value`, e.g. "kg" | "lb".
+ *   page_path   string  Pathname where the result was produced.
+ *   ...extra    any     Optional context passed through from the caller.
  *
- * Funnel reading: `calc_start` = usage, `calc_result`(status="success") =
- * completed calculation, `calc_result`(status="error") = blocked by input
- * validation / range / unsupported spec with the reason in `error_reason`.
+ * `task_error` — fired when a calculation fails.
+ *   calculator  string  Same identifier used in `task_start`.
+ *   reason      string  A short non-empty snake_case reason such as
+ *                       "invalid_input", "out_of_range",
+ *                       "unsupported_size_class", "missing_schedule"
+ *                       (falls back to "unknown_error").
+ *   page_path   string  Pathname where the calculation failed.
+ *
+ * Funnel reading: `task_start` = usage, `task_complete` = completed
+ * calculation, `task_error` = blocked by input validation / range /
+ * unsupported spec with the short code in `reason`.
  */
 
 export const CALC_EVENTS = {
-  start: "calc_start",
-  result: "calc_result",
+  start: "task_start",
+  result: "task_complete",
+  error: "task_error",
 } as const;
 
 export type CalcResultStatus = "success" | "error";
@@ -530,7 +535,7 @@ export function trackPageView(options: PageViewOptions = {}): void {
   }
 }
 
-/** Emits `calc_start` when a user begins a calculation. */
+/** Emits `task_start` when a user begins a calculation. */
 export function trackCalcStart(input: CalcStartInput): void {
   try {
     const raw = (input ?? {}) as unknown as Record<string, unknown>;
@@ -546,9 +551,8 @@ export function trackCalcStart(input: CalcStartInput): void {
 }
 
 /**
- * Emits `calc_result` when a calculation produces a value or fails.
- * Always includes `status`; failure events always include a non-empty
- * `error_reason` string.
+ * Emits `task_complete` when a calculation produces a value, or `task_error`
+ * when it fails. Failure events always include a non-empty `reason` string.
  */
 export function trackCalcResult(input: CalcResultInput): void {
   try {
@@ -557,12 +561,12 @@ export function trackCalcResult(input: CalcResultInput): void {
     const props: Record<string, unknown> = {
       ...CALC_PROP_DEFAULTS,
       calculator: normalizeCalculator(raw.calculator),
-      status,
     };
 
     if (status === "error") {
-      props.error_reason = normalizeReason(raw.reason);
+      props.reason = normalizeReason(raw.reason);
     } else {
+      props.status = "success";
       if (typeof raw.value === "number" && Number.isFinite(raw.value)) {
         props.value = raw.value;
       }
@@ -572,7 +576,8 @@ export function trackCalcResult(input: CalcResultInput): void {
     }
 
     Object.assign(props, collectExtras(raw, RESERVED_RESULT_KEYS));
-    trackEvent(CALC_EVENTS.result, { path: pickPath(raw), props });
+    const eventName = status === "error" ? CALC_EVENTS.error : CALC_EVENTS.result;
+    trackEvent(eventName, { path: pickPath(raw), props });
   } catch {
     // Swallow: tracking is best-effort only.
   }
@@ -596,7 +601,7 @@ export function trackCalcResult(input: CalcResultInput): void {
  *     ]);
  *     if (source === "user") {
  *       calc.markInteractive();   // unlocks reporting for this page
- *       calc.start(sig);          // calc_start, at most once per signature
+ *       calc.start(sig);          // task_start, at most once per signature
  *     }
  *
  *     const r = compute(...);
@@ -616,12 +621,13 @@ export function trackCalcResult(input: CalcResultInput): void {
  * Rules encoded below:
  *  - Nothing is emitted until `markInteractive()` (or the page-wide
  *    `beginUserSession()`) has been called, so the initial automatic render
- *    can never produce `calc_start` / `calc_result`.
- *  - `calc_start` is emitted at most once per calculator + signature and
- *    `calc_result` likewise. Signatures are internal keys built from the
- *    current inputs; they are never sent and contain no personal data.
+ *    can never produce `task_start` / `task_complete` / `task_error`.
+ *  - `task_start` is emitted at most once per calculator + signature,
+ *    `task_complete` and `task_error` likewise. Signatures are internal keys
+ *    built from the current inputs; they are never sent and contain no
+ *    personal data.
  *  - Payloads are restricted to calculator, page_path, status, value, unit and
- *    error_reason — no free-form context, therefore no PII.
+ *    reason — no free-form context, therefore no PII.
  *  - Every helper swallows its own errors and returns false instead of
  *    throwing, so missing gtag/dataLayer never breaks a calculation.
  */
@@ -650,9 +656,9 @@ export interface CalcTracker {
   isInteractive(): boolean;
   /** Clears interaction state and remembered signatures. */
   reset(): void;
-  /** Emits `calc_start` once per signature; returns whether it was sent. */
+  /** Emits `task_start` once per signature; returns whether it was sent. */
   start(signature?: string): boolean;
-  /** Emits `calc_result` once per signature; returns whether it was sent. */
+  /** Emits `task_complete` or `task_error` once per signature; returns whether it was sent. */
   result(signature: string, outcome: CalcTrackedOutcome): boolean;
   /** Convenience wrapper for a successful result. */
   success(signature: string, value?: number | null, unit?: string): boolean;

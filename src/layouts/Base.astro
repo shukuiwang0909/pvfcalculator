@@ -468,25 +468,8 @@ const siteJsonLd = [
         if (window.location.pathname.indexOf('/request-a-quote/thanks/') !== -1) {
           gtagEvent('generate_lead', { page_path: window.location.pathname });
         }
-        // tool_start: first interaction with a calculator form field
-        document.querySelectorAll('select, input[type="number"], input[type="radio"]').forEach(function(el) {
-          el.addEventListener('change', function() {
-            gtagEvent('tool_start', { tool_name: document.title });
-          }, { once: true });
-        });
-        // tool_complete: result panel becomes visible
-        var resultPanels = document.querySelectorAll('.result-panel, #result, #results, [id*="result"]');
-        if (resultPanels.length && typeof MutationObserver !== 'undefined') {
-          var observer = new MutationObserver(function(mutations) {
-            mutations.forEach(function(m) {
-              if (m.type === 'childList' && m.addedNodes.length > 0) {
-                gtagEvent('tool_complete', { tool_name: document.title });
-                observer.disconnect();
-              }
-            });
-          });
-          resultPanels.forEach(function(p) { observer.observe(p, { childList: true, subtree: true }); });
-        }
+        // Tool start/result events are reported once by lib/analytics.ts
+        // through /api/_site/events, so the layout does not duplicate them.
         // rfq_click: user clicked any link to the quote form
         document.querySelectorAll('a[href*="request-a-quote"]').forEach(function(a) {
           a.addEventListener('click', function() {
