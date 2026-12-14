@@ -1,60 +1,137 @@
 ---
 /**
  * AnalyticsTags — the production-only injector for the analytics tags stored
- * in the site settings (analyticsTags): the Cloudflare Web Analytics beacon,
- * the Plausible script, and Google Tag Manager only when a container is
- * configured.
+ * in the site settings (D1 table `site_analytics_config`, served by
+ * /api/_site/analytics-config): the Cloudflare Web Analytics beacon and the
+ * Plausible script.
  *
  * Mounted once, inside <head> of the shared layout (src/layouts/Base.astro), so
- * every page inherits it. It renders no visible markup and no third-party
- * reference on a non-production build: the inline script below is emitted only
- * when the build-time environment literal is exactly "production", and even
- * then it only appends <script> elements to document.head from the browser.
+ * every page inherits it. It renders no third-party reference on a non-production
+ * build: the inline script below is emitted only when the build-time environment
+ * literal is exactly "production". On production it reads `data-domain` and the
+ * Cloudflare token from the same-origin config endpoint (falling back to the
+ * values mirrored in lib/site-analytics.ts when the fetch fails), then appends
+ * the tags once per page.
  *
  * Allowed hosts, and the only ones this component can load:
  *   static.cloudflareinsights.com  (beacon)
- *   plausible.shipsolo.io          (src taken from the site settings)
- *   www.googletagmanager.com       (GTM, only when configured)
+ *   plausible.shipsolo.io / plausible.io (src taken from the site settings)
  */
 import {
+  ANALYTICS_CONFIG_ENDPOINT,
   CLOUDFLARE_BEACON_SRC,
-  GTM_SRC,
   SITE_ANALYTICS,
   hasAnalyticsTags,
   isProductionBuild,
 } from "../lib/site-analytics";
 
-// Build-time literal: "production" on the live site, "development" otherwise.
-const buildEnv = isProductionBuild() ? "production" : "development";
+const productionBuild = isProductionBuild();
 
-const config = {
-  env: buildEnv,
-  cloudflare: (SITE_ANALYTICS.cloudflare?.token ?? "").trim(),
+const fallbackConfig = {
+  enabled: hasAnalyticsTags(SITE_ANALYTICS),
+  cloudflare: {
+    token: (SITE_ANALYTICS.cloudflare?.token ?? "").trim(),
+  },
   plausible: {
     src: (SITE_ANALYTICS.plausible?.src ?? "").trim(),
     domain: (SITE_ANALYTICS.plausible?.domain ?? "").trim(),
   },
-  gtm: (SITE_ANALYTICS.gtm ?? "").trim(),
 };
 
-// Nothing is emitted for a preview/dev build, or when no tag is configured.
-const inject = buildEnv === "production" && hasAnalyticsTags(SITE_ANALYTICS);
+const runtimeConfig = {
+  endpoint: ANALYTICS_CONFIG_ENDPOINT,
+  cloudflareBeaconSrc: CLOUDFLARE_BEACON_SRC,
+  fallback: fallbackConfig,
+};
 
-const tagSource = inject
+const tagSource = productionBuild
   ? `(function () {
     "use strict";
-    // Appended to <head> on this production build only:
-    //   Cloudflare beacon ${CLOUDFLARE_BEACON_SRC} data-cf-beacon={"token":"${config.cloudflare}"}
-    //   Plausible ${config.plausible.src} data-domain=${config.plausible.domain}
-    var tags = ${JSON.stringify(config)};
-    if (tags.env !== "production") return;
-    var head = document.head || document.getElementsByTagName("head")[0];
-    if (!head) return;
-    function append(src, attrs) {
-      if (!src) return;
+    var win = window;
+    if (!win || !document) return;
+    var state = win.__shipsiteAnalyticsState || (win.__shipsiteAnalyticsState = { loading: false, loaded: false });
+    if (state.loading || state.loaded) return;
+    state.loading = true;
+
+    var runtime = ${JSON.stringify(runtimeConfig)};
+
+    function asText(value) {
+      return typeof value === "string" ? value.trim() : "";
+    }
+    function asRecord(value) {
+      return value && typeof value === "object" && !Array.isArray(value) ? value : {};
+    }
+    function asEnabled(value, fallbackValue) {
+      if (value === undefined || value === null || value === "") return fallbackValue;
+      if (typeof value === "boolean") return value;
+      if (typeof value === "number") return value !== 0;
+      if (typeof value === "string") {
+        var normalized = value.trim().toLowerCase();
+        if (normalized === "true" || normalized === "1" || normalized === "yes" || normalized === "on") return true;
+        if (normalized === "false" || normalized === "0" || normalized === "no" || normalized === "off") return false;
+      }
+      return Boolean(value);
+    }
+    function normalize(data) {
+      var root = asRecord(data);
+      var plausible = asRecord(root.plausible);
+      var tags = asRecord(root.analyticsTags);
+      var tagsPlausible = asRecord(tags.plausible);
+      var cloudflare = asRecord(root.cloudflare);
+      var fallback = runtime.fallback || {};
+      var fallbackPlausible = asRecord(fallback.plausible);
+      var fallbackCloudflare = asRecord(fallback.cloudflare);
+      return {
+        enabled: asEnabled(root.enabled, Boolean(fallback.enabled)),
+        plausible: {
+          src: asText(plausible.src) || asText(root.plausible_src) || asText(tagsPlausible.src) || asText(fallbackPlausible.src),
+          domain: asText(plausible.domain) || asText(root.data_domain) || asText(tagsPlausible.domain) || asText(fallbackPlausible.domain)
+        },
+        cloudflare: {
+          token: asText(cloudflare.token) || asText(root.cloudflare_token) || asText(tags.cloudflare) || asText(fallbackCloudflare.token)
+        }
+      };
+    }
+    function safePlausibleSrc(src) {
+      if (!src) return "";
+      try {
+        var UrlCtor = win.URL;
+        if (typeof UrlCtor !== "function") return "";
+        var base = win.location && win.location.href ? win.location.href : document.location.href;
+        var url = new UrlCtor(src, base);
+        if (url.protocol !== "https:") return "";
+        if (url.hostname !== "plausible.shipsolo.io" && url.hostname !== "plausible.io") return "";
+        return url.href;
+      } catch (e) {
+        return "";
+      }
+    }
+    function validDomain(domain) {
+      return /^[a-z0-9](?:[a-z0-9.-]{0,251}[a-z0-9])?$/i.test(domain);
+    }
+    function validToken(token) {
+      return /^[A-Za-z0-9_-]{8,128}$/.test(token);
+    }
+    function hasTag(kind, src) {
+      if (document.querySelector('script[data-shipsite-analytics="' + kind + '"]')) return true;
+      var scripts = document.getElementsByTagName("script");
+      for (var i = 0; i < scripts.length; i += 1) {
+        var el = scripts[i];
+        if (el && (el.src === src || el.getAttribute("src") === src)) {
+          el.setAttribute("data-shipsite-analytics", kind);
+          return true;
+        }
+      }
+      return false;
+    }
+    function appendTag(kind, src, attrs) {
+      if (!src || hasTag(kind, src)) return;
+      var head = document.head || document.getElementsByTagName("head")[0];
+      if (!head) return;
       var el = document.createElement("script");
       el.async = true;
       el.src = src;
+      el.setAttribute("data-shipsite-analytics", kind);
       if (attrs) {
         for (var key in attrs) {
           if (Object.prototype.hasOwnProperty.call(attrs, key)) el.setAttribute(key, attrs[key]);
@@ -62,22 +139,61 @@ const tagSource = inject
       }
       head.appendChild(el);
     }
-    if (tags.gtm) {
-      window.dataLayer = window.dataLayer || [];
-      window.dataLayer.push({ "gtm.start": Date.now(), event: "gtm.js" });
-      append("${GTM_SRC}?id=" + encodeURIComponent(tags.gtm));
+    function loadTags(config) {
+      if (!config.enabled) return;
+      var plausibleSrc = safePlausibleSrc(config.plausible.src);
+      if (plausibleSrc && validDomain(config.plausible.domain)) {
+        if (typeof win.plausible !== "function") {
+          win.plausible = function () {
+            win.plausible.q = win.plausible.q || [];
+            win.plausible.q.push(arguments);
+          };
+        }
+        appendTag("plausible", plausibleSrc, { "data-domain": config.plausible.domain });
+      }
+      if (config.cloudflare.token && validToken(config.cloudflare.token)) {
+        appendTag("cloudflare", runtime.cloudflareBeaconSrc, {
+          "data-cf-beacon": JSON.stringify({ token: config.cloudflare.token })
+        });
+      }
     }
-    if (tags.cloudflare) {
-      append("${CLOUDFLARE_BEACON_SRC}", { "data-cf-beacon": JSON.stringify({ token: tags.cloudflare }) });
+    function finish(config) {
+      try {
+        loadTags(config);
+      } catch (e) {
+        // Measurement must never break the page.
+      }
+      state.loading = false;
+      state.loaded = true;
     }
-    if (tags.plausible.src) {
-      append(tags.plausible.src, { "data-domain": tags.plausible.domain });
+
+    var fallback = normalize({});
+    if (typeof win.fetch !== "function") {
+      finish(fallback);
+      return;
+    }
+    try {
+      win.fetch(runtime.endpoint, {
+        method: "GET",
+        headers: { accept: "application/json" },
+        credentials: "same-origin",
+        cache: "no-store"
+      }).then(function (response) {
+        if (!response || !response.ok) throw new Error("config_unavailable");
+        return response.json();
+      }).then(function (data) {
+        finish(normalize(data));
+      }).catch(function () {
+        finish(fallback);
+      });
+    } catch (e) {
+      finish(fallback);
     }
   })();`
   : "";
 ---
 
-{inject && <script is:inline set:html={tagSource} />}
+{tagSource && <script is:inline set:html={tagSource} />}
 <script>
   import { trackPageView } from "../lib/analytics";
 
