@@ -1,87 +1,149 @@
 ---
 /**
- * AnalyticsTags — the production-only injector for the analytics tags stored
- * in the site settings (analyticsTags): the Cloudflare Web Analytics beacon,
- * the Plausible script, and Google Tag Manager only when a container is
- * configured.
+ * AnalyticsTags — production-only loader for the analytics vendors stored in
+ * the site settings (`GET /api/_site/settings` -> `analyticsTags`).
  *
- * Mounted once, inside <head> of the shared layout (src/layouts/Base.astro), so
- * every page inherits it. It renders no visible markup and no third-party
- * reference on a non-production build: the inline script below is emitted only
- * when the build-time environment literal is exactly "production", and even
- * then it only appends <script> elements to document.head from the browser.
+ * Mounted once in <head> of the shared layout (src/layouts/Base.astro). It
+ * renders no visible markup and appends no third-party script on preview/dev
+ * builds. On a production build the browser script below fetches the public
+ * settings and appends only the vendors that are configured:
  *
- * Allowed hosts, and the only ones this component can load:
- *   static.cloudflareinsights.com  (beacon)
- *   plausible.shipsolo.io          (src taken from the site settings)
- *   www.googletagmanager.com       (GTM, only when configured)
+ *   plausible   script URL from analyticsTags.plausible.src + data-domain
+ *   cloudflare  Cloudflare Web Analytics beacon + data-cf-beacon
+ *   gtm / ga4 / clarity  only when the settings store an id
+ *
+ * All bootstrap code is ordinary JS in the script below (never script text),
+ * and every failure is swallowed so measurement never affects rendering.
  */
-import {
-  CLOUDFLARE_BEACON_SRC,
-  GTM_SRC,
-  SITE_ANALYTICS,
-  hasAnalyticsTags,
-  isProductionBuild,
-} from "../lib/site-analytics";
-
-// Build-time literal: "production" on the live site, "development" otherwise.
-const buildEnv = isProductionBuild() ? "production" : "development";
-
-const config = {
-  env: buildEnv,
-  cloudflare: (SITE_ANALYTICS.cloudflare?.token ?? "").trim(),
-  plausible: {
-    src: (SITE_ANALYTICS.plausible?.src ?? "").trim(),
-    domain: (SITE_ANALYTICS.plausible?.domain ?? "").trim(),
-  },
-  gtm: (SITE_ANALYTICS.gtm ?? "").trim(),
-};
-
-// Nothing is emitted for a preview/dev build, or when no tag is configured.
-const inject = buildEnv === "production" && hasAnalyticsTags(SITE_ANALYTICS);
-
-const tagSource = inject
-  ? `(function () {
-    "use strict";
-    // Appended to <head> on this production build only:
-    //   Cloudflare beacon ${CLOUDFLARE_BEACON_SRC} data-cf-beacon={"token":"${config.cloudflare}"}
-    //   Plausible ${config.plausible.src} data-domain=${config.plausible.domain}
-    var tags = ${JSON.stringify(config)};
-    if (tags.env !== "production") return;
-    var head = document.head || document.getElementsByTagName("head")[0];
-    if (!head) return;
-    function append(src, attrs) {
-      if (!src) return;
-      var el = document.createElement("script");
-      el.async = true;
-      el.src = src;
-      if (attrs) {
-        for (var key in attrs) {
-          if (Object.prototype.hasOwnProperty.call(attrs, key)) el.setAttribute(key, attrs[key]);
-        }
-      }
-      head.appendChild(el);
-    }
-    if (tags.gtm) {
-      window.dataLayer = window.dataLayer || [];
-      window.dataLayer.push({ "gtm.start": Date.now(), event: "gtm.js" });
-      append("${GTM_SRC}?id=" + encodeURIComponent(tags.gtm));
-    }
-    if (tags.cloudflare) {
-      append("${CLOUDFLARE_BEACON_SRC}", { "data-cf-beacon": JSON.stringify({ token: tags.cloudflare }) });
-    }
-    if (tags.plausible.src) {
-      append(tags.plausible.src, { "data-domain": tags.plausible.domain });
-    }
-  })();`
-  : "";
 ---
 
-{inject && <script is:inline set:html={tagSource} />}
 <script>
   import { trackPageView } from "../lib/analytics";
 
   // One page_view per page for the whole site (preview and production, as the
   // measurement contract requires); the helper de-duplicates per path itself.
   trackPageView();
+
+  interface AnalyticsTags {
+    cloudflare?: string;
+    plausible?: { src?: string; domain?: string };
+    gtm?: string;
+    ga4?: string;
+    clarity?: string;
+  }
+
+  interface SettingsResponse {
+    analyticsTags?: AnalyticsTags;
+  }
+
+  interface AnalyticsWindow {
+    dataLayer?: unknown[];
+    gtag?: (...args: unknown[]) => void;
+    clarity?: ((...args: unknown[]) => void) & { q?: unknown[] };
+  }
+
+  const SETTINGS_ENDPOINT = "/api/_site/settings";
+  const CLOUDFLARE_BEACON_SRC = "https://static.cloudflareinsights.com/beacon.min.js";
+  const GTM_SRC = "https://www.googletagmanager.com/gtm.js";
+  const GA4_SRC = "https://www.googletagmanager.com/gtag/js";
+  const CLARITY_SRC = "https://www.clarity.ms/tag/";
+
+  function nonEmptyString(value: unknown): string {
+    return typeof value === "string" ? value.trim() : "";
+  }
+
+  function appendScript(
+    src: string,
+    options: { async?: boolean; defer?: boolean; attrs?: Record<string, string> } = {},
+  ): void {
+    if (!src) return;
+    const head = document.head || document.getElementsByTagName("head")[0];
+    if (!head) return;
+    const el = document.createElement("script");
+    if (options.async) el.async = true;
+    if (options.defer) el.defer = true;
+    el.src = src;
+    if (options.attrs) {
+      for (const key of Object.keys(options.attrs)) {
+        el.setAttribute(key, options.attrs[key]);
+      }
+    }
+    head.appendChild(el);
+  }
+
+  function injectAnalyticsTags(tags: AnalyticsTags): void {
+    const win = window as unknown as AnalyticsWindow;
+
+    const plausibleSrc = nonEmptyString(tags.plausible?.src);
+    const plausibleDomain = nonEmptyString(tags.plausible?.domain);
+    if (plausibleSrc && plausibleDomain) {
+      appendScript(plausibleSrc, {
+        async: true,
+        attrs: { "data-domain": plausibleDomain },
+      });
+    }
+
+    const cloudflareToken = nonEmptyString(tags.cloudflare);
+    if (cloudflareToken) {
+      appendScript(CLOUDFLARE_BEACON_SRC, {
+        defer: true,
+        attrs: { "data-cf-beacon": JSON.stringify({ token: cloudflareToken }) },
+      });
+    }
+
+    const gtm = nonEmptyString(tags.gtm);
+    if (gtm) {
+      win.dataLayer = win.dataLayer || [];
+      win.dataLayer.push({ "gtm.start": Date.now(), event: "gtm.js" });
+      appendScript(`${GTM_SRC}?id=${encodeURIComponent(gtm)}`, { async: true });
+    }
+
+    const ga4 = nonEmptyString(tags.ga4);
+    if (ga4) {
+      win.dataLayer = win.dataLayer || [];
+      win.gtag = function () {
+        win.dataLayer = win.dataLayer || [];
+        win.dataLayer.push(arguments);
+      };
+      win.gtag("js", new Date());
+      win.gtag("config", ga4);
+      appendScript(`${GA4_SRC}?id=${encodeURIComponent(ga4)}`, { async: true });
+    }
+
+    const clarity = nonEmptyString(tags.clarity);
+    if (clarity) {
+      if (typeof win.clarity !== "function") {
+        const clarityFn = function (): void {
+          const current = win.clarity;
+          if (!current) return;
+          current.q = current.q || [];
+          current.q.push(arguments);
+        } as ((...args: unknown[]) => void) & { q?: unknown[] };
+        win.clarity = clarityFn;
+      }
+      appendScript(`${CLARITY_SRC}${encodeURIComponent(clarity)}`, { async: true });
+    }
+  }
+
+  async function loadAnalyticsTags(): Promise<void> {
+    try {
+      const response = await fetch(SETTINGS_ENDPOINT, {
+        method: "GET",
+        headers: { accept: "application/json" },
+        credentials: "same-origin",
+        cache: "no-store",
+      });
+      if (!response.ok) return;
+      const data = (await response.json()) as SettingsResponse;
+      const tags = data && data.analyticsTags;
+      if (!tags || typeof tags !== "object") return;
+      injectAnalyticsTags(tags);
+    } catch {
+      // Settings are optional; a failed fetch must never affect rendering.
+    }
+  }
+
+  if (import.meta.env.NEXT_PUBLIC_BUILD_ENV === "production") {
+    void loadAnalyticsTags();
+  }
 </script>
