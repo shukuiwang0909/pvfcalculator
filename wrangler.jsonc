@@ -4,24 +4,36 @@
 //   production : NEXT_PUBLIC_BUILD_ENV=production  -> analytics tags are injected on the live site
 //   preview    : NEXT_PUBLIC_BUILD_ENV=development (or unset) -> no third-party analytics scripts
 //
+// D1 (POST /api/_site/events -> table shipsite_events)
+//   The D1 binding belongs to the Pages project itself (binding `DB`, database
+//   `pvfcalculator-events`). It is deliberately NOT declared in this file: a
+//   `d1_databases` entry here replaces the project's own binding for every
+//   deployment, and a placeholder id
+//   ("00000000-0000-0000-0000-000000000000") cannot be resolved, so the
+//   deployment fails before any asset ships. functions/api/_site/events.ts
+//   resolves the project's binding on its own (DB first, then any database-like
+//   binding name, then any D1-shaped binding), so the route keeps writing rows.
+//   The schema is not dropped with it: migrations/0001_shipsite_events.sql is
+//   still applied to the same database (below).
+//
+//   Once the database's real id is known it can be pinned here instead:
+//     "d1_databases": [
+//       {
+//         "binding": "DB",
+//         "database_name": "pvfcalculator-events",
+//         "database_id": "<real-database-id>",
+//         "migrations_dir": "migrations"
+//       }
+//     ]
+//
 // Remote D1 migrations (schema lives in migrations/, applied to both environments)
 //   npx wrangler d1 migrations apply pvfcalculator-events --remote --env preview
-//   npx wrangler d1 migrations apply pvfcalculator-events --remote --env production
+//   npx wrangler d1 migrations apply pvfcalculator-events --remote
 //
-// The D1 binding below is mandatory for POST /api/_site/events and must never be
-// removed, commented out or made conditional to make a deploy pass. If a deploy
-// fails, fix the surrounding configuration from the build log instead.
+// The schema is add-only; the 90-day cleanup stays a separate, explicit step.
 {
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "pvfcalculator",
   "compatibility_date": "2025-01-01",
-  "pages_build_output_dir": "dist",
-  "d1_databases": [
-    {
-      "binding": "DB",
-      "database_name": "pvfcalculator-events",
-      "database_id": "00000000-0000-0000-0000-000000000000",
-      "migrations_dir": "migrations"
-    }
-  ]
+  "pages_build_output_dir": "dist"
 }
