@@ -84,9 +84,9 @@
  * nothing is stored. A payment the page reports is no payment.
  */
 
-; accepting the pattern keeps the kit's
- * events (page_view, task_start, task_complete, task_error, export,
- * cta_click, paywall_shown, tool_job, first_paid_use) and the site's legacy
+; accepting it keeps the kit's events
+ * (page_view, task_start, task_complete, task_error, export, cta_click,
+ * paywall_shown, tool_job, first_paid_use) and the site's legacy
  * calc_start/calc_result names working without an allowlist drift.
  */
 const EVENT_NAME_PATTERN = /^[a-z][a-z0-9_]{1,39}$/;
