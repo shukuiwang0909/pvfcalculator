@@ -23,9 +23,13 @@
  *   405  any other method, with an `Allow: POST` header
  *   500  D1 unavailable/failed                { "error": "storage_error" }
  *
- * Binding: the Worker's existing D1 binding — `DB` in wrangler.jsonc. This
- * Function never removes or weakens a D1 binding to make a deploy pass; if the
- * binding is missing it fails loudly with 500 instead of dropping the event.
+ * Binding: the Pages project's D1 binding (binding `DB`, database
+ * `pvfcalculator-events`, schema in migrations/0001_shipsite_events.sql). It is
+ * configured on the Pages project rather than pinned in wrangler.jsonc, because
+ * a placeholder database_id there makes every deployment fail before it ships.
+ * This Function looks the binding up at request time and never removes or
+ * weakens a D1 binding to make a deploy pass; if no binding is present it fails
+ * loudly with 500 instead of dropping the event.
  *
  * Payments are refused here: purchase, refund, checkout_started and
  * checkout_completed are only ever written by the Worker/webhook itself with
@@ -90,14 +94,22 @@ function isD1(value: unknown): value is D1Like {
   );
 }
 
-/** Prefers the documented `DB` binding, then any other D1-shaped binding. */
+/**
+ * Finds the project's D1 binding: `DB` first (the name the site's Pages project
+ * uses), then any database-like binding name, then any other D1-shaped binding.
+ * A D1 binding is the only kind that exposes `prepare()`, so a KV namespace or
+ * an R2 bucket is never picked by mistake.
+ */
 function pickD1(env: Record<string, unknown> | undefined): D1Like | null {
   if (!env) return null;
   if (isD1(env.DB)) return env.DB;
-  for (const key of Object.keys(env)) {
-    if (/(^|_)(db|d1)(_|$)/i.test(key) && isD1(env[key])) return env[key] as D1Like;
-  }
-  return null;
+  const keys = Object.keys(env);
+  const named = keys.find(
+    (key) => /(^|_)(db|d1|database|events)(_|$)/i.test(key) && isD1(env[key]),
+  );
+  if (named) return env[named] as D1Like;
+  const anyD1 = keys.find((key) => isD1(env[key]));
+  return anyD1 ? (env[anyD1] as D1Like) : null;
 }
 
 function sanitizePath(value: unknown): string {
