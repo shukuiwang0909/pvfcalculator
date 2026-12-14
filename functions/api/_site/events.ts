@@ -3,10 +3,13 @@
  *
  * The page-side measurement helper posts exactly one JSON body per real event:
  *
- *   { "name": "calc_start" | "calc_result" | "page_view",
+ *   { "name": "page_view" | "task_start" | "task_complete" | "tool_job" | ...,
  *     "path": "/calculator",
  *     "props": { "calculator": "flange_weight", ... },
  *     "sid": "" }
+ *
+ * Names follow the measurement contract's short lowercase pattern. The site's
+ * legacy calc_start/calc_result names stay accepted too.
  *
  * One row is written to D1 table `shipsite_events` (migrations/0001_shipsite_events.sql):
  *
@@ -37,7 +40,64 @@
  * nothing is stored. A payment the page reports is no payment.
  */
 
-const ALLOWED_NAMES: readonly string[] = ["calc_start", "calc_result", "page_view"];
+/**
+ * Event names the page may report. The measurement contract defines the
+ * pattern `^[a-z][a-z0-9_]{1,39}/**
+ * POST /api/_site/events — Cloudflare Pages Function.
+ *
+ * The page-side measurement helper posts exactly one JSON body per real event:
+ *
+ *   { "name": "page_view" | "task_start" | "task_complete" | "tool_job" | ...,
+ *     "path": "/calculator",
+ *     "props": { "calculator": "flange_weight", ... },
+ *     "sid": "" }
+ *
+ * Names follow the measurement contract's short lowercase pattern. The site's
+ * legacy calc_start/calc_result names stay accepted too.
+ *
+ * One row is written to D1 table `shipsite_events` (migrations/0001_shipsite_events.sql):
+ *
+ *   id           "evt_" + 16 lowercase hex chars from crypto.getRandomValues
+ *   name         the validated event name
+ *   path         the page path, bounded
+ *   props        JSON text of a few short scalars (never free text or PII)
+ *   occurred_at  ISO-8601 UTC timestamp taken here, not by the browser
+ *   sid          the visit id when the page sent one (session mode), else ""
+ *
+ * Responses:
+ *   200  one row stored                       { "ok": true, "id": "evt_…" }
+ *   400  invalid JSON, missing/unknown name, or an oversized body
+ *   405  any other method, with an `Allow: POST` header
+ *   500  D1 unavailable/failed                { "error": "storage_error" }
+ *
+ * Binding: the Pages project's D1 binding (binding `DB`, database
+ * `pvfcalculator-events`, schema in migrations/0001_shipsite_events.sql). It is
+ * configured on the Pages project rather than pinned in wrangler.jsonc, because
+ * a placeholder database_id there makes every deployment fail before it ships.
+ * This Function looks the binding up at request time and never removes or
+ * weakens a D1 binding to make a deploy pass; if no binding is present it fails
+ * loudly with 500 instead of dropping the event.
+ *
+ * Payments are refused here: purchase, refund, checkout_started and
+ * checkout_completed are only ever written by the Worker/webhook itself with
+ * "evs_" ids, so — being outside the allowed name list — they get a 400 and
+ * nothing is stored. A payment the page reports is no payment.
+ */
+
+; accepting the pattern keeps the kit's
+ * events (page_view, task_start, task_complete, task_error, export,
+ * cta_click, paywall_shown, tool_job, first_paid_use) and the site's legacy
+ * calc_start/calc_result names working without an allowlist drift.
+ */
+const EVENT_NAME_PATTERN = /^[a-z][a-z0-9_]{1,39}$/;
+
+/** Payment/bookkeeping events that only the Worker/webhook may write. */
+const WORKER_ONLY_NAMES: readonly string[] = [
+  "purchase",
+  "refund",
+  "checkout_started",
+  "checkout_completed",
+];
 
 /** Hard caps so one body can never bloat a row (or the table). */
 const MAX_BODY_CHARS = 8 * 1024;
@@ -177,8 +237,11 @@ async function handlePost(context: PagesContextLike): Promise<Response> {
   const body = parsed as Record<string, unknown>;
   const name = typeof body.name === "string" ? body.name.trim() : "";
   if (!name) return jsonResponse({ error: "missing_name" }, 400);
-  if (ALLOWED_NAMES.indexOf(name) === -1) {
-    return jsonResponse({ error: "unknown_name" }, 400);
+  if (WORKER_ONLY_NAMES.indexOf(name) !== -1) {
+    return jsonResponse({ error: "worker_only_event" }, 400);
+  }
+  if (!EVENT_NAME_PATTERN.test(name)) {
+    return jsonResponse({ error: "invalid_name" }, 400);
   }
 
   const path = sanitizePath(body.path);
