@@ -1,6 +1,9 @@
 ---
 import Base from "../layouts/Base.astro";
+import PipeWeightQuickReferenceTable from "../components/PipeWeightQuickReferenceTable.astro";
 import { PIPE_DATA, getAvailableSchedules } from "../data/pipe-dimensions";
+
+export const lastModified = "2026-12-15";
 
 const title = "Pipe Weight Calculator | ASME B36.10M Pipe Weight per Meter";
 const description = "ASME B36.10M pipe weight calculator. Weight per meter and total for NPS ½\"-24\", SCH 10 to XXS. Carbon steel, stainless steel, alloy — with custom density support.";
@@ -36,6 +39,9 @@ const faqJsonLd = {
     { "@type": "Question", "name": "How accurate is this pipe weight calculator?", "acceptedAnswer": { "@type": "Answer", "text": "This calculator uses the exact ASME B36.10M dimensions and the theoretical formula. Actual weight may vary slightly due to manufacturing tolerances (typically ±5–10%). Always verify critical weights with actual measurements for shipping and structural calculations." } },
     { "@type": "Question", "name": "What is the density of carbon steel pipe?", "acceptedAnswer": { "@type": "Answer", "text": "Standard carbon steel (A106, A53, A105) has a density of approximately 7850 kg/m³ (0.284 lb/in³). Stainless steel 304 is about 8000 kg/m³, and stainless 316 is about 7980 kg/m³." } },
     { "@type": "Question", "name": "Can I calculate weight for custom materials?", "acceptedAnswer": { "@type": "Answer", "text": "Yes. Select \"Custom Density\" from the material dropdown and enter your material's density in kg/m³. This is useful for alloy steels, aluminum, copper, or plastic pipes." } },
+    { "@type": "Question", "name": "What does wpf (weight per foot) mean?", "acceptedAnswer": { "@type": "Answer", "text": "WPF (weight per foot) is the pipe's linear weight in pounds per foot (lb/ft). To convert from kilograms per meter, use lb/ft = kg/m × 0.671969; therefore 1 kg/m ≈ 0.671969 lb/ft. Convert back with kg/m = lb/ft ÷ 0.671969." } },
+    { "@type": "Question", "name": "What is the steel pipe weight formula?", "acceptedAnswer": { "@type": "Answer", "text": "For carbon steel pipe, the quick-reference weight per meter is W = (OD − t) × t × 0.02461 kg/m, where OD and wall thickness t are in millimeters. Multiply W by the pipe length in meters for total weight. The coefficient is based on a steel density of approximately 7850 kg/m³; use the calculator for custom materials." } },
+    { "@type": "Question", "name": "How do I convert kg/m to lb/ft and back?", "acceptedAnswer": { "@type": "Answer", "text": "Multiply kg/m by 0.671969 to get lb/ft, or multiply lb/ft by 1.488164 to get kg/m. For example, 10 kg/m is approximately 6.72 lb/ft, and 10 lb/ft is approximately 14.88 kg/m." } },
   ],
 };
 const breadcrumbItems = [
@@ -268,6 +274,23 @@ const breadcrumbItems = [
         </div>
       </div>
 
+      <div class="mt-12">
+        <PipeWeightQuickReferenceTable />
+      </div>
+
+      <!-- Schedule Comparison Notes -->
+      <section class="mt-12 rounded-2xl border border-theme bg-theme-secondary p-6 sm:p-8" aria-labelledby="schedule-weight-comparison-heading">
+        <h2 id="schedule-weight-comparison-heading" class="text-2xl font-bold text-theme-primary mb-4">Same NPS, Different SCH: Why Pipe Weight Changes</h2>
+        <div class="prose prose-invert max-w-none text-theme-secondary space-y-4">
+          <p>
+            For a given nominal pipe size, the outside diameter stays the same, so selecting a heavier schedule primarily increases wall thickness. More steel is contained in each length of pipe, increasing both the kg/m and lb/ft values. Because the formula uses <code>(OD − t) × t</code>, the weight increase follows wall thickness directly rather than doubling whenever the schedule number doubles.
+          </p>
+          <p>
+            The comparison table uses SCH 40 as its baseline and shows each schedule's wall and weight differences. For example, NPS 6" pipe has an OD of 168.3 mm: SCH 40 weighs approximately 28.20 kg/m, SCH 80 with its 10.97 mm wall weighs approximately 42.47 kg/m, and SCH 160 with its 18.26 mm wall weighs approximately 67.42 kg/m. A schedule that is not listed for a particular size is shown as not defined rather than estimated.
+          </p>
+        </div>
+      </section>
+
       <!-- FAQ -->
       <div class="mt-12 rounded-2xl border border-theme bg-theme-secondary p-6 sm:p-8">
         <h2 class="text-2xl font-bold text-theme-primary mb-6">Frequently Asked Questions</h2>
@@ -304,6 +327,27 @@ const breadcrumbItems = [
             <p class="text-theme-secondary">
               Yes. Select "Custom Density" from the material dropdown and enter your material's density 
               in kg/m³. This is useful for alloy steels, aluminum, copper, or plastic pipes.
+            </p>
+          </div>
+
+          <div>
+            <h3 class="text-lg font-semibold text-theme-primary mb-2">What does wpf (weight per foot) mean?</h3>
+            <p class="text-theme-secondary">
+              WPF (weight per foot) is the pipe's linear weight in pounds per foot (lb/ft). To convert from kilograms per meter, use lb/ft = kg/m × 0.671969; therefore 1 kg/m ≈ 0.671969 lb/ft. Convert back with kg/m = lb/ft ÷ 0.671969.
+            </p>
+          </div>
+
+          <div>
+            <h3 class="text-lg font-semibold text-theme-primary mb-2">What is the steel pipe weight formula?</h3>
+            <p class="text-theme-secondary">
+              For carbon steel pipe, the quick-reference weight per meter is W = (OD − t) × t × 0.02461 kg/m, where OD and wall thickness t are in millimeters. Multiply W by the pipe length in meters for total weight. The coefficient is based on a steel density of approximately 7850 kg/m³; use the calculator for custom materials.
+            </p>
+          </div>
+
+          <div>
+            <h3 class="text-lg font-semibold text-theme-primary mb-2">How do I convert kg/m to lb/ft and back?</h3>
+            <p class="text-theme-secondary">
+              Multiply kg/m by 0.671969 to get lb/ft, or multiply lb/ft by 1.488164 to get kg/m. For example, 10 kg/m is approximately 6.72 lb/ft, and 10 lb/ft is approximately 14.88 kg/m.
             </p>
           </div>
         </div>
