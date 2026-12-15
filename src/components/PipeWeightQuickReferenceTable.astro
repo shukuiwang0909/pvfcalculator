@@ -1,0 +1,224 @@
+---
+/**
+ * Accessible ASME B36.10M steel pipe weight quick-reference tables.
+ * Presentation only: all dimensions and weights come from the derived data
+ * module, and wide tables scroll inside their own containers on small screens.
+ */
+import {
+  KG_M_TO_LB_FT,
+  PIPE_WEIGHT_COEFFICIENT_KG_M,
+  PIPE_WEIGHT_NPS_COMPARISONS,
+  PIPE_WEIGHT_REFERENCE_ROWS,
+} from "../lib/pipe-weight-reference";
+
+const formatMm = (value: number) => value.toFixed(2);
+const formatIn = (value: number) => value.toFixed(3);
+const formatWeight = (value: number) => value.toFixed(2);
+const formatSigned = (value: number) =>
+  `${value > 0 ? "+" : value < 0 ? "−" : "±"}${Math.abs(value).toFixed(2)}`;
+
+const comparisonSchedules =
+  PIPE_WEIGHT_NPS_COMPARISONS[0]?.scheduleComparisons.map(
+    ({ scheduleId, scheduleLabel }) => ({ scheduleId, scheduleLabel })
+  ) ?? [];
+
+const comparisonRows = PIPE_WEIGHT_NPS_COMPARISONS.map((item) => ({
+  ...item,
+  cells: comparisonSchedules.map((schedule) => ({
+    ...schedule,
+    comparison: item.scheduleComparisons.find(
+      (candidate) => candidate.scheduleId === schedule.scheduleId
+    ),
+  })),
+}));
+
+const lbFtToKgM = 1 / KG_M_TO_LB_FT;
+---
+
+<section class="space-y-8" aria-labelledby="pipe-weight-reference-heading">
+  <div>
+    <h2 id="pipe-weight-reference-heading" class="text-2xl font-bold text-theme-primary">
+      Steel pipe weight quick-reference: kg/m and lb/ft
+    </h2>
+    <p class="mt-2 text-sm leading-relaxed text-theme-secondary">
+      NPS 1/2&quot;–24&quot;, SCH 10/40/80/160 where defined by the site's
+      ASME B36.10M dimension data. For OD and wall thickness t in millimetres,
+      steel weight is W = (OD − t) × t × {PIPE_WEIGHT_COEFFICIENT_KG_M} kg/m.
+      Tables scroll within their borders on narrow screens rather than widening
+      the page.
+    </p>
+  </div>
+
+  <div
+    class="max-w-full overflow-x-auto overscroll-x-contain rounded-xl border border-theme bg-theme-secondary"
+    role="region"
+    aria-label="Scrollable pipe weight quick-reference table"
+    tabindex="0"
+  >
+    <table class="w-full min-w-[52rem] border-collapse text-sm">
+      <caption class="sr-only">
+        Steel pipe outside diameter, wall thickness, weight in kilograms per
+        metre and weight per foot in pounds per foot for NPS 1/2 through 24,
+        schedules 10, 40, 80 and 160 where defined.
+      </caption>
+      <thead>
+        <tr class="bg-theme-tertiary">
+          <th scope="col" class="whitespace-nowrap border-b border-theme px-3 py-2.5 text-left text-xs font-semibold uppercase tracking-wider text-theme-muted">
+            NPS
+          </th>
+          <th scope="col" class="whitespace-nowrap border-b border-theme px-3 py-2.5 text-left text-xs font-semibold uppercase tracking-wider text-theme-muted">
+            Schedule
+          </th>
+          <th scope="col" class="whitespace-nowrap border-b border-theme px-3 py-2.5 text-right text-xs font-semibold uppercase tracking-wider text-theme-muted">
+            OD
+            <span class="block text-[10px] font-medium normal-case tracking-normal">mm</span>
+          </th>
+          <th scope="col" class="whitespace-nowrap border-b border-theme px-3 py-2.5 text-right text-xs font-semibold uppercase tracking-wider text-theme-muted">
+            OD
+            <span class="block text-[10px] font-medium normal-case tracking-normal">in</span>
+          </th>
+          <th scope="col" class="whitespace-nowrap border-b border-theme px-3 py-2.5 text-right text-xs font-semibold uppercase tracking-wider text-theme-muted">
+            Wall
+            <span class="block text-[10px] font-medium normal-case tracking-normal">mm</span>
+          </th>
+          <th scope="col" class="whitespace-nowrap border-b border-theme px-3 py-2.5 text-right text-xs font-semibold uppercase tracking-wider text-theme-muted">
+            Wall
+            <span class="block text-[10px] font-medium normal-case tracking-normal">in</span>
+          </th>
+          <th scope="col" class="whitespace-nowrap border-b border-theme px-3 py-2.5 text-right text-xs font-semibold uppercase tracking-wider text-theme-muted">
+            Weight
+            <span class="block text-[10px] font-medium normal-case tracking-normal">kg/m</span>
+          </th>
+          <th scope="col" class="whitespace-nowrap border-b border-theme px-3 py-2.5 text-right text-xs font-semibold uppercase tracking-wider text-theme-muted">
+            Weight per foot (wpf)
+            <span class="block text-[10px] font-medium normal-case tracking-normal">lb/ft</span>
+          </th>
+        </tr>
+      </thead>
+      <tbody class="divide-y divide-theme">
+        {
+          PIPE_WEIGHT_REFERENCE_ROWS.map((row) => (
+            <tr class="hover:bg-theme-tertiary">
+              <th scope="row" class="whitespace-nowrap px-3 py-2 text-left font-semibold text-theme-primary">
+                {row.npsLabel}
+              </th>
+              <td class="whitespace-nowrap px-3 py-2 text-left text-theme-secondary">
+                {row.scheduleLabel}
+              </td>
+              <td class="whitespace-nowrap px-3 py-2 text-right font-mono text-theme-secondary">
+                {formatMm(row.odMm)}
+              </td>
+              <td class="whitespace-nowrap px-3 py-2 text-right font-mono text-theme-secondary">
+                {formatIn(row.odIn)}
+              </td>
+              <td class="whitespace-nowrap px-3 py-2 text-right font-mono text-theme-secondary">
+                {formatMm(row.wallThicknessMm)}
+              </td>
+              <td class="whitespace-nowrap px-3 py-2 text-right font-mono text-theme-secondary">
+                {formatIn(row.wallThicknessIn)}
+              </td>
+              <td class="whitespace-nowrap px-3 py-2 text-right font-mono font-medium text-theme-primary">
+                {formatWeight(row.kgPerMeter)}
+              </td>
+              <td class="whitespace-nowrap px-3 py-2 text-right font-mono font-medium text-theme-primary">
+                {formatWeight(row.lbPerFoot)}
+              </td>
+            </tr>
+          ))
+        }
+      </tbody>
+    </table>
+  </div>
+
+  <p class="text-xs leading-relaxed text-theme-muted">
+    <strong class="font-semibold text-theme-secondary">kg/m ↔ lb/ft:</strong>
+    lb/ft = kg/m × {KG_M_TO_LB_FT}; kg/m = lb/ft ÷ {KG_M_TO_LB_FT}.
+    Equivalently, 1 lb/ft ≈ {lbFtToKgM.toFixed(5)} kg/m. Here wpf means
+    “weight per foot.” Displayed weights are rounded to two decimals; the
+    conversion is calculated from unrounded values.
+  </p>
+
+  <div class="space-y-3">
+    <div>
+      <h3 class="text-xl font-semibold text-theme-primary">
+        Same-NPS schedule wall thickness and weight comparison
+      </h3>
+      <p class="mt-1 text-sm leading-relaxed text-theme-secondary">
+        Each cell shows wall thickness and absolute weight. Δ values are that
+        schedule minus SCH 40 for the same NPS, so a positive value means a
+        thicker, heavier pipe.
+      </p>
+    </div>
+
+    <div
+      class="max-w-full overflow-x-auto overscroll-x-contain rounded-xl border border-theme bg-theme-secondary"
+      role="region"
+      aria-label="Scrollable same-NPS schedule comparison table"
+      tabindex="0"
+    >
+      <table class="w-full min-w-[48rem] border-collapse text-sm">
+        <caption class="sr-only">
+          Comparison of schedule 10, 40, 80 and 160 wall thickness and weight
+          for each NPS. Deltas show the schedule value minus schedule 40 for
+          the same NPS; unavailable schedule and size combinations are marked
+          not defined.
+        </caption>
+        <thead>
+          <tr class="bg-theme-tertiary">
+            <th scope="col" class="whitespace-nowrap border-b border-theme px-3 py-2.5 text-left text-xs font-semibold uppercase tracking-wider text-theme-muted">
+              NPS
+            </th>
+            {
+              comparisonSchedules.map((schedule) => (
+                <th scope="col" class="whitespace-nowrap border-b border-theme px-3 py-2.5 text-left text-xs font-semibold uppercase tracking-wider text-theme-muted">
+                  {schedule.scheduleLabel}
+                  <span class="block text-[10px] font-medium normal-case tracking-normal">
+                    wall mm · kg/m · lb/ft · Δ vs SCH 40
+                  </span>
+                </th>
+              ))
+            }
+          </tr>
+        </thead>
+        <tbody class="divide-y divide-theme">
+          {
+            comparisonRows.map((row) => (
+              <tr class="align-top hover:bg-theme-tertiary">
+                <th scope="row" class="whitespace-nowrap px-3 py-3 text-left font-semibold text-theme-primary">
+                  {row.npsLabel}
+                </th>
+                {
+                  row.cells.map((cell) => (
+                    <td class="px-3 py-3 text-theme-secondary">
+                      {
+                        cell.comparison ? (
+                          <div class="space-y-1">
+                            <span class="block whitespace-nowrap font-mono">
+                              t = {formatMm(cell.comparison.wallThicknessMm)} mm
+                            </span>
+                            <span class="block whitespace-nowrap font-mono text-theme-primary">
+                              {formatWeight(cell.comparison.kgPerMeter)} kg/m · {formatWeight(cell.comparison.lbPerFoot)} lb/ft
+                            </span>
+                            <span class="block text-xs leading-relaxed text-theme-muted">
+                              {
+                                cell.comparison.scheduleId === row.baselineScheduleId
+                                  ? "SCH 40 baseline"
+                                  : `Δ ${formatSigned(cell.comparison.deltaWallThicknessMm)} mm · ${formatSigned(cell.comparison.deltaKgPerMeter)} kg/m · ${formatSigned(cell.comparison.deltaLbPerFoot)} lb/ft`
+                              }
+                            </span>
+                          </div>
+                        ) : (
+                          <span class="text-xs text-theme-muted">Not defined for this NPS</span>
+                        )
+                      }
+                    </td>
+                  ))
+                }
+              </tr>
+            ))
+          }
+        </tbody>
+      </table>
+    </div>
+  </div>
+</section>
