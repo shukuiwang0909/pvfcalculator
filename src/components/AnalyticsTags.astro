@@ -1,149 +1,149 @@
 ---
 /**
- * AnalyticsTags — production-only loader for the analytics vendors stored in
- * the site settings (`GET /api/_site/settings` -> `analyticsTags`).
+ * Production-only third-party analytics loader.
  *
- * Mounted once in <head> of the shared layout (src/layouts/Base.astro). It
- * renders no visible markup and appends no third-party script on preview/dev
- * builds. On a production build the browser script below fetches the public
- * settings and appends only the vendors that are configured:
- *
- *   plausible   script URL from analyticsTags.plausible.src + data-domain
- *   cloudflare  Cloudflare Web Analytics beacon + data-cf-beacon
- *   gtm / ga4 / clarity  only when the settings store an id
- *
- * All bootstrap code is ordinary JS in the script below (never script text),
- * and every failure is swallowed so measurement never affects rendering.
+ * Base.astro mounts this component only for production builds. The browser
+ * guard below provides a second line of defence if it is mounted elsewhere.
+ * Configuration comes from the site's public analytics-config route; the
+ * mirrored site settings are used only when that route cannot be read.
  */
 ---
 
 <script>
-  import { trackPageView } from "../lib/analytics";
-
-  // One page_view per page for the whole site (preview and production, as the
-  // measurement contract requires); the helper de-duplicates per path itself.
-  trackPageView();
+  import {
+    CLOUDFLARE_BEACON_SRC,
+    SITE_ANALYTICS,
+  } from "../lib/site-analytics";
 
   interface AnalyticsTags {
     cloudflare?: string;
     plausible?: { src?: string; domain?: string };
-    gtm?: string;
-    ga4?: string;
-    clarity?: string;
   }
 
-  interface SettingsResponse {
-    analyticsTags?: AnalyticsTags;
+  interface AnalyticsConfigResponse {
+    analyticsTags?: unknown;
   }
 
   interface AnalyticsWindow {
-    dataLayer?: unknown[];
-    gtag?: (...args: unknown[]) => void;
-    clarity?: ((...args: unknown[]) => void) & { q?: unknown[] };
+    __shipsiteAnalyticsTagsStarted?: boolean;
   }
 
-  const SETTINGS_ENDPOINT = "/api/_site/settings";
-  const CLOUDFLARE_BEACON_SRC = "https://static.cloudflareinsights.com/beacon.min.js";
-  const GTM_SRC = "https://www.googletagmanager.com/gtm.js";
-  const GA4_SRC = "https://www.googletagmanager.com/gtag/js";
-  const CLARITY_SRC = "https://www.clarity.ms/tag/";
+  const CONFIG_ENDPOINT = "/api/_site/analytics-config";
 
   function nonEmptyString(value: unknown): string {
     return typeof value === "string" ? value.trim() : "";
   }
 
+  /** Keep only the public Plausible and Cloudflare fields used by this site. */
+  function normalizeTags(value: unknown): AnalyticsTags {
+    if (!value || typeof value !== "object" || Array.isArray(value)) return {};
+    const raw = value as Record<string, unknown>;
+    const tags: AnalyticsTags = {};
+
+    const cloudflare = nonEmptyString(raw.cloudflare);
+    if (cloudflare) tags.cloudflare = cloudflare;
+
+    const plausibleRaw = raw.plausible;
+    if (plausibleRaw && typeof plausibleRaw === "object" && !Array.isArray(plausibleRaw)) {
+      const plausible = plausibleRaw as Record<string, unknown>;
+      const src = nonEmptyString(plausible.src);
+      const domain = nonEmptyString(plausible.domain);
+      if (src && domain) tags.plausible = { src, domain };
+    }
+
+    return tags;
+  }
+
+  /** Exact mirror of the analyticsTags stored in this site's own settings. */
+  function mirroredSiteTags(): AnalyticsTags {
+    const tags: AnalyticsTags = {};
+    const cloudflare = nonEmptyString(SITE_ANALYTICS.cloudflare?.token);
+    if (cloudflare) tags.cloudflare = cloudflare;
+
+    const src = nonEmptyString(SITE_ANALYTICS.plausible?.src);
+    const domain = nonEmptyString(SITE_ANALYTICS.plausible?.domain);
+    if (src && domain) tags.plausible = { src, domain };
+    return tags;
+  }
+
+  function scriptExists(src: string, vendor: "plausible" | "cloudflare"): boolean {
+    const scripts = document.getElementsByTagName("script");
+    for (let index = 0; index < scripts.length; index += 1) {
+      const script = scripts.item(index);
+      if (!script) continue;
+      if (script.getAttribute("data-shipsite-analytics") === vendor) return true;
+      // Also recognise a tag installed by the host or an earlier page script.
+      if (script.getAttribute("src") === src || script.src === src) return true;
+    }
+    return false;
+  }
+
   function appendScript(
     src: string,
-    options: { async?: boolean; defer?: boolean; attrs?: Record<string, string> } = {},
+    vendor: "plausible" | "cloudflare",
+    attrs: Record<string, string>,
   ): void {
-    if (!src) return;
+    if (!src || scriptExists(src, vendor)) return;
     const head = document.head || document.getElementsByTagName("head")[0];
     if (!head) return;
-    const el = document.createElement("script");
-    if (options.async) el.async = true;
-    if (options.defer) el.defer = true;
-    el.src = src;
-    if (options.attrs) {
-      for (const key of Object.keys(options.attrs)) {
-        el.setAttribute(key, options.attrs[key]);
-      }
+
+    const script = document.createElement("script");
+    script.defer = true;
+    script.async = true;
+    script.src = src;
+    script.setAttribute("data-shipsite-analytics", vendor);
+    for (const key of Object.keys(attrs)) {
+      script.setAttribute(key, attrs[key]);
     }
-    head.appendChild(el);
+    head.appendChild(script);
   }
 
   function injectAnalyticsTags(tags: AnalyticsTags): void {
-    const win = window as unknown as AnalyticsWindow;
-
     const plausibleSrc = nonEmptyString(tags.plausible?.src);
     const plausibleDomain = nonEmptyString(tags.plausible?.domain);
     if (plausibleSrc && plausibleDomain) {
-      appendScript(plausibleSrc, {
-        async: true,
-        attrs: { "data-domain": plausibleDomain },
-      });
+      appendScript(plausibleSrc, "plausible", { "data-domain": plausibleDomain });
     }
 
     const cloudflareToken = nonEmptyString(tags.cloudflare);
     if (cloudflareToken) {
-      appendScript(CLOUDFLARE_BEACON_SRC, {
-        defer: true,
-        attrs: { "data-cf-beacon": JSON.stringify({ token: cloudflareToken }) },
+      appendScript(CLOUDFLARE_BEACON_SRC, "cloudflare", {
+        "data-cf-beacon": JSON.stringify({ token: cloudflareToken }),
       });
-    }
-
-    const gtm = nonEmptyString(tags.gtm);
-    if (gtm) {
-      win.dataLayer = win.dataLayer || [];
-      win.dataLayer.push({ "gtm.start": Date.now(), event: "gtm.js" });
-      appendScript(`${GTM_SRC}?id=${encodeURIComponent(gtm)}`, { async: true });
-    }
-
-    const ga4 = nonEmptyString(tags.ga4);
-    if (ga4) {
-      win.dataLayer = win.dataLayer || [];
-      win.gtag = function () {
-        win.dataLayer = win.dataLayer || [];
-        win.dataLayer.push(arguments);
-      };
-      win.gtag("js", new Date());
-      win.gtag("config", ga4);
-      appendScript(`${GA4_SRC}?id=${encodeURIComponent(ga4)}`, { async: true });
-    }
-
-    const clarity = nonEmptyString(tags.clarity);
-    if (clarity) {
-      if (typeof win.clarity !== "function") {
-        const clarityFn = function (): void {
-          const current = win.clarity;
-          if (!current) return;
-          current.q = current.q || [];
-          current.q.push(arguments);
-        } as ((...args: unknown[]) => void) & { q?: unknown[] };
-        win.clarity = clarityFn;
-      }
-      appendScript(`${CLARITY_SRC}${encodeURIComponent(clarity)}`, { async: true });
     }
   }
 
-  async function loadAnalyticsTags(): Promise<void> {
+  /** null means the route failed; an empty object is a valid disabled config. */
+  async function readAnalyticsConfig(): Promise<AnalyticsTags | null> {
     try {
-      const response = await fetch(SETTINGS_ENDPOINT, {
+      const response = await fetch(CONFIG_ENDPOINT, {
         method: "GET",
         headers: { accept: "application/json" },
         credentials: "same-origin",
         cache: "no-store",
       });
-      if (!response.ok) return;
-      const data = (await response.json()) as SettingsResponse;
-      const tags = data && data.analyticsTags;
-      if (!tags || typeof tags !== "object") return;
-      injectAnalyticsTags(tags);
+      if (!response.ok) return null;
+      const data = (await response.json()) as AnalyticsConfigResponse;
+      if (!data || typeof data.analyticsTags !== "object" || data.analyticsTags === null) {
+        return null;
+      }
+      return normalizeTags(data.analyticsTags);
     } catch {
-      // Settings are optional; a failed fetch must never affect rendering.
+      return null;
     }
   }
 
+  async function loadAnalyticsTags(): Promise<void> {
+    const configured = await readAnalyticsConfig();
+    injectAnalyticsTags(configured ?? mirroredSiteTags());
+  }
+
   if (import.meta.env.NEXT_PUBLIC_BUILD_ENV === "production") {
-    void loadAnalyticsTags();
+    const win = window as unknown as AnalyticsWindow;
+    // A module/script executed twice must never fetch and inject the tags twice.
+    if (!win.__shipsiteAnalyticsTagsStarted) {
+      win.__shipsiteAnalyticsTagsStarted = true;
+      void loadAnalyticsTags();
+    }
   }
 </script>
