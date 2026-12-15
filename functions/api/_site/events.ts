@@ -1,12 +1,17 @@
 /**
  * POST /api/_site/events — Cloudflare Pages Function.
  *
- * The page-side measurement helper posts exactly one JSON body per real event:
+ * The page-side measurement helper and the platform kit post one JSON body
+ * per real browser event:
  *
- *   { "name": "calc_start" | "calc_result" | "page_view",
- *     "path": "/calculator",
+ *   { "name": "task_start" | "task_complete" | "page_view" | ...,
+ *     "path": "/calculator/",
  *     "props": { "calculator": "flange_weight", ... },
  *     "sid": "" }
+ *
+ * `sid` is empty in aggregate mode and carries the visit id only in session
+ * mode after consent; accepting it keeps the kit's events storable without
+ * changing the event contract.
  *
  * One row is written to D1 table `shipsite_events` (migrations/0001_shipsite_events.sql):
  *
@@ -19,7 +24,7 @@
  *
  * Responses:
  *   200  one row stored                       { "ok": true, "id": "evt_…" }
- *   400  invalid JSON, missing/unknown name, or an oversized body
+ *   400  invalid JSON, an invalid/Worker-only name, or an oversized body
  *   405  any other method, with an `Allow: POST` header
  *   500  D1 unavailable/failed                { "error": "storage_error" }
  *
@@ -33,11 +38,20 @@
  *
  * Payments are refused here: purchase, refund, checkout_started and
  * checkout_completed are only ever written by the Worker/webhook itself with
- * "evs_" ids, so — being outside the allowed name list — they get a 400 and
- * nothing is stored. A payment the page reports is no payment.
+ * "evs_" ids, so this route refuses them with a 400 and stores nothing. A
+ * payment the page reports is no payment.
  */
 
-const ALLOWED_NAMES: readonly string[] = ["calc_start", "calc_result", "page_view"];
+/** Contract event names: lowercase snake_case, 2–40 characters. */
+const EVENT_NAME_PATTERN = /^[a-z][a-z0-9_]{1,39}$/;
+
+/** These rows are written only by Worker/payment code with an "evs_" id. */
+const WORKER_ONLY_NAMES: readonly string[] = [
+  "purchase",
+  "refund",
+  "checkout_started",
+  "checkout_completed",
+];
 
 /** Hard caps so one body can never bloat a row (or the table). */
 const MAX_BODY_CHARS = 8 * 1024;
@@ -177,8 +191,11 @@ async function handlePost(context: PagesContextLike): Promise<Response> {
   const body = parsed as Record<string, unknown>;
   const name = typeof body.name === "string" ? body.name.trim() : "";
   if (!name) return jsonResponse({ error: "missing_name" }, 400);
-  if (ALLOWED_NAMES.indexOf(name) === -1) {
-    return jsonResponse({ error: "unknown_name" }, 400);
+  if (!EVENT_NAME_PATTERN.test(name)) {
+    return jsonResponse({ error: "invalid_name" }, 400);
+  }
+  if (WORKER_ONLY_NAMES.indexOf(name) !== -1) {
+    return jsonResponse({ error: "worker_only_name" }, 400);
   }
 
   const path = sanitizePath(body.path);

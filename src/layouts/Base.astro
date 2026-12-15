@@ -1,6 +1,7 @@
 ---
 import "../styles/global.css";
 import AnalyticsTags from "../components/AnalyticsTags.astro";
+import { isProductionBuild } from "../lib/site-analytics";
 
 interface Props {
   title: string;
@@ -31,6 +32,7 @@ const {
 } = Astro.props;
 
 const siteOrigin = "https://pvfcalculator.com";
+const productionBuild = isProductionBuild();
 
 // Language switching
 const rawPath = Astro.url.pathname.replace(/\/?$/, "/");
@@ -219,8 +221,13 @@ const siteJsonLd = [
     <meta name="twitter:title" content={title} />
     <meta name="twitter:description" content={description} />
     <meta name="twitter:image" content={ogImage} />
-    <!-- Analytics tags from the site settings (production builds only) -->
-    <AnalyticsTags />
+    <!-- Third-party tags exist only in production output. -->
+    {productionBuild && <AnalyticsTags />}
+    <!-- The site's own page_view measurement remains active on preview too. -->
+    <script>
+      import { trackPageView } from "../lib/analytics";
+      trackPageView();
+    </script>
 
     <!-- JSON-LD -->
     {siteJsonLd.map(obj => <script type="application/ld+json" set:html={JSON.stringify(obj)} />)}
