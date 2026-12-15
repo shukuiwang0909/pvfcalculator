@@ -1,12 +1,17 @@
 /**
  * POST /api/_site/events — Cloudflare Pages Function.
  *
- * The page-side measurement helper posts exactly one JSON body per real event:
+ * The page-side measurement helper and the platform kit post one JSON body
+ * per real browser event:
  *
- *   { "name": "calc_start" | "calc_result" | "page_view",
- *     "path": "/calculator",
+ *   { "name": "task_start" | "task_complete" | "page_view" | ...,
+ *     "path": "/calculator/",
  *     "props": { "calculator": "flange_weight", ... },
  *     "sid": "" }
+ *
+ * `sid` is empty in aggregate mode and carries the visit id only in session
+ * mode after consent; accepting it keeps the kit's events storable without
+ * changing the event contract.
  *
  * One row is written to D1 table `shipsite_events` (migrations/0001_shipsite_events.sql):
  *
