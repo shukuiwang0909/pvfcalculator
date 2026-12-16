@@ -7,11 +7,29 @@ import sitemap from '@astrojs/sitemap';
 // analytics tags are only injected when NEXT_PUBLIC_BUILD_ENV=production.
 const buildEnv = process.env.NEXT_PUBLIC_BUILD_ENV ?? 'development';
 
+// Fixed content-modification dates (not build time) for pages whose lastmod must
+// reflect when the page content actually changed.
+/** @type {Record<string, string>} */
+const PINNED_LASTMOD = {
+  'https://pvfcalculator.com/flange-shipping-weight-calculator/': '2026-12-16',
+};
+
+/**
+ * @param {{ url: string }} item
+ * @returns {{ url: string }}
+ */
+function pinLastmod(item) {
+  const key = item.url.endsWith('/') ? item.url : `${item.url}/`;
+  const pinned = PINNED_LASTMOD[key];
+  return pinned ? { ...item, lastmod: pinned } : item;
+}
+
 export default defineConfig({
   site: 'https://pvfcalculator.com',
   integrations: [
     sitemap({
       filter: (page) => !page.includes('/thanks/'),
+      serialize: pinLastmod,
     }),
   ],
   vite: {
