@@ -95,6 +95,7 @@ interface AnalyticsWindow {
   gtag?: (...args: unknown[]) => void;
   dataLayer?: unknown[];
   plausible?: (name: string, options?: { props?: Record<string, unknown> }) => void;
+  clarity?: (...args: unknown[]) => void;
   location?: { pathname?: string; search?: string; hostname?: string };
   document?: { referrer?: string };
   performance?: { getEntriesByType?: (type: string) => Array<{ type?: string }> };
@@ -426,6 +427,10 @@ export function trackEvent(name: string, options: TrackEventOptions = {}): void 
         }
         if (typeof win.plausible === "function") {
           win.plausible(name, { props });
+        }
+        if (typeof win.clarity === "function") {
+          win.clarity("event", name);
+          win.clarity("set", "funnel_step", name);
         }
       } catch {
         // Platform forwarding is best-effort only.
@@ -834,3 +839,13 @@ export function createCalcTracker(
     error,
   };
 }
+
+/* The layout reads production analyticsTags from D1 through these helpers. */
+export type { SiteAnalyticsTags } from "./site-analytics";
+export {
+  ANALYTICS_CONFIG_ENDPOINT,
+  SETTINGS_ENDPOINT,
+  hasAnalyticsTags,
+  isProductionBuild,
+  loadSiteAnalyticsTags,
+} from "./site-analytics";

@@ -12,8 +12,10 @@
  *   500  D1 unavailable/failed                { "error": "storage_unavailable" | "storage_error" }
  *
  * Read-only and unauthenticated: these are public client-side tag ids, not
- * secrets. The row lives in D1 table `site_settings`
- * (migrations/0002_site_settings.sql) under key "analyticsTags".
+ * secrets. The row lives in D1 table `site_settings` under key
+ * "analyticsTags": migrations/0002_site_settings.sql created the table and
+ * migrations/0005_site_analytics_tags_prod.sql stores the production tags
+ * (ga4, clarity, cloudflare and plausible).
  *
  * Binding: the Pages project's D1 binding (binding `DB`, database
  * `pvfcalculator-events`). Like functions/api/_site/events.ts, this Function

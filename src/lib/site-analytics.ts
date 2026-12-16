@@ -1,21 +1,17 @@
 /**
- * Third-party analytics tags for this site.
+ * Site analytics configuration.
  *
- * These values are mirrored verbatim from the analytics tags stored in the
- * site settings (analyticsTags):
+ * Production analytics tags are stored in the site's D1 `site_settings` row
+ * under key `analyticsTags` (migrations/0005_site_analytics_tags_prod.sql) and
+ * served by the site's own settings API:
  *
- *   cloudflare : 1290f712e1cf45e3bce683370c5c30ea   (Cloudflare Web Analytics beacon token)
- *   plausible  : https://plausible.shipsolo.io/js/script.js, domain pvfcalculator.com
- *   gtm        : not configured -> the Google Tag Manager tag is skipped
+ *   GET /api/_site/settings         -> { analyticsTags: { ... } }
+ *   GET /api/_site/analytics-config -> { analyticsTags: { ... }, enabled: { ... } }
  *
- * This module is the only place the tag values live: there is no
- * lib/site-config.json, and no value is repeated in a layout or a component.
- *
- * The layout's injector only loads them on a production build (see
- * `isProductionBuild`), so preview/dev output carries no third-party script
- * reference. The only hosts this configuration can ever load are
- * static.cloudflareinsights.com, plausible.shipsolo.io and
- * www.googletagmanager.com.
+ * No vendor id, token or script URL is embedded here: the layout fetches the
+ * stored object at runtime and only loads tags on a production build
+ * (NEXT_PUBLIC_BUILD_ENV=production). Plausible's script URL is always read
+ * from the stored `analyticsTags.plausible.src`, never written here.
  */
 
 export interface CloudflareAnalyticsTag {
@@ -30,28 +26,33 @@ export interface PlausibleAnalyticsTag {
   domain: string;
 }
 
+/** The public analyticsTags shape stored in D1 and returned by the settings API. */
 export interface SiteAnalyticsTags {
-  cloudflare?: CloudflareAnalyticsTag;
+  /** Cloudflare Web Analytics beacon token. */
+  cloudflare?: string;
   plausible?: PlausibleAnalyticsTag;
   /** Google Tag Manager container id; the tag is skipped entirely when absent. */
   gtm?: string;
+  /** Google Analytics 4 measurement id. */
+  ga4?: string;
+  /** Microsoft Clarity project id. */
+  clarity?: string;
 }
 
-/** Cloudflare Web Analytics beacon script. */
+export const SETTINGS_ENDPOINT = "/api/_site/settings";
+export const ANALYTICS_CONFIG_ENDPOINT = "/api/_site/analytics-config";
+
+/** Vendor loader addresses used by the layout when the matching tag exists. */
 export const CLOUDFLARE_BEACON_SRC = "https://static.cloudflareinsights.com/beacon.min.js";
-
-/** Google Tag Manager loader; `?id=<gtm>` is appended when a container exists. */
 export const GTM_SRC = "https://www.googletagmanager.com/gtm.js";
+export const GA4_SRC = "https://www.googletagmanager.com/gtag/js";
+export const CLARITY_SRC = "https://www.clarity.ms/tag";
 
-/** Tag config mirrored from the stored site settings. */
-export const SITE_ANALYTICS: SiteAnalyticsTags = {
-  cloudflare: { token: "1290f712e1cf45e3bce683370c5c30ea" },
-  plausible: {
-    src: "https://plausible.shipsolo.io/js/script.js",
-    domain: "pvfcalculator.com",
-  },
-  // gtm: "GTM-XXXXXXX", // only when the site settings actually store a container
-};
+/**
+ * Empty placeholder kept for older imports. Live values come from D1 through
+ * `loadSiteAnalyticsTags()`; never add vendor ids or script URLs here.
+ */
+export const SITE_ANALYTICS: SiteAnalyticsTags = {};
 
 /**
  * Build-time environment, e.g. "production" on the live site and
@@ -81,10 +82,128 @@ export function isProductionBuild(): boolean {
   return resolveBuildEnv() === "production";
 }
 
-/** True when at least one tag is configured (GTM alone counts too). */
+function nonEmptyString(value: unknown): string | null {
+  if (typeof value !== "string") return null;
+  const trimmed = value.trim();
+  return trimmed ? trimmed : null;
+}
+
+/** Keeps only the public analytics tag fields the page understands. */
+export function normalizeAnalyticsTags(value: unknown): SiteAnalyticsTags {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return {};
+  const raw = value as Record<string, unknown>;
+  const tags: SiteAnalyticsTags = {};
+
+  const cloudflare = nonEmptyString(raw.cloudflare);
+  if (cloudflare) tags.cloudflare = cloudflare;
+
+  const plausibleRaw = raw.plausible;
+  if (plausibleRaw && typeof plausibleRaw === "object" && !Array.isArray(plausibleRaw)) {
+    const plausible = plausibleRaw as Record<string, unknown>;
+    const src = nonEmptyString(plausible.src);
+    const domain = nonEmptyString(plausible.domain);
+    if (src && domain) tags.plausible = { src, domain };
+  }
+
+  const gtm = nonEmptyString(raw.gtm);
+  if (gtm) tags.gtm = gtm;
+  const ga4 = nonEmptyString(raw.ga4);
+  if (ga4) tags.ga4 = ga4;
+  const clarity = nonEmptyString(raw.clarity);
+  if (clarity) tags.clarity = clarity;
+
+  return tags;
+}
+
+/** Parses either the stored JSON text or an already-decoded analyticsTags value. */
+export function parseAnalyticsTags(value: unknown): SiteAnalyticsTags {
+  if (typeof value === "string") {
+    const trimmed = value.trim();
+    if (!trimmed) return {};
+    try {
+      return normalizeAnalyticsTags(JSON.parse(trimmed));
+    } catch {
+      return {};
+    }
+  }
+  return normalizeAnalyticsTags(value);
+}
+
+/** Builds the beacon payload expected by data-cf-beacon when the token exists. */
+export function cloudflareBeacon(tags: SiteAnalyticsTags = SITE_ANALYTICS): CloudflareAnalyticsTag | null {
+  const token = nonEmptyString(tags?.cloudflare);
+  return token ? { token } : null;
+}
+
+/** True when at least one tag is configured. */
 export function hasAnalyticsTags(tags: SiteAnalyticsTags = SITE_ANALYTICS): boolean {
-  const cloudflare = tags.cloudflare && tags.cloudflare.token;
-  const plausible = tags.plausible && tags.plausible.src;
-  const gtm = tags.gtm && tags.gtm.trim();
-  return Boolean(cloudflare || plausible || gtm);
+  if (!tags || typeof tags !== "object") return false;
+  const cloudflare = nonEmptyString(tags.cloudflare);
+  const plausible = Boolean(
+    tags.plausible && nonEmptyString(tags.plausible.src) && nonEmptyString(tags.plausible.domain),
+  );
+  const gtm = nonEmptyString(tags.gtm);
+  const ga4 = nonEmptyString(tags.ga4);
+  const clarity = nonEmptyString(tags.clarity);
+  return Boolean(cloudflare || plausible || gtm || ga4 || clarity);
+}
+
+interface FetchResponseLike {
+  ok?: boolean;
+  json?: () => Promise<unknown>;
+}
+
+type FetchLike = (
+  input: string,
+  init?: Record<string, unknown>,
+) => Promise<FetchResponseLike> | FetchResponseLike;
+
+function getFetch(): FetchLike | null {
+  try {
+    const root = globalThis as unknown as {
+      fetch?: FetchLike;
+      window?: { fetch?: FetchLike };
+    };
+    if (typeof root.fetch === "function") return root.fetch.bind(globalThis) as FetchLike;
+    if (root.window && typeof root.window.fetch === "function") {
+      return root.window.fetch.bind(root.window) as FetchLike;
+    }
+  } catch {
+    // No fetch available (SSR/build); the caller gets an empty config.
+  }
+  return null;
+}
+
+async function readEndpoint(endpoint: string): Promise<SiteAnalyticsTags> {
+  const fetcher = getFetch();
+  if (!fetcher) return {};
+  try {
+    const response = await fetcher(endpoint, {
+      method: "GET",
+      headers: { accept: "application/json" },
+      credentials: "same-origin",
+      cache: "no-store",
+    });
+    if (!response || response.ok === false || typeof response.json !== "function") return {};
+    const payload = await response.json();
+    if (payload && typeof payload === "object" && !Array.isArray(payload)) {
+      const record = payload as Record<string, unknown>;
+      return parseAnalyticsTags(record.analyticsTags);
+    }
+  } catch {
+    // Measurement must never break the page; an unreadable endpoint means no tags.
+  }
+  return {};
+}
+
+/**
+ * Reads the analyticsTags stored in D1 through the site's own settings API.
+ * Falls back to /api/_site/analytics-config when the settings row is absent.
+ * Never throws; returns {} when no configuration can be read.
+ */
+export async function loadSiteAnalyticsTags(): Promise<SiteAnalyticsTags> {
+  const fromSettings = await readEndpoint(SETTINGS_ENDPOINT);
+  if (hasAnalyticsTags(fromSettings)) return fromSettings;
+  const fromConfig = await readEndpoint(ANALYTICS_CONFIG_ENDPOINT);
+  return hasAnalyticsTags(fromConfig) ? fromConfig : fromSettings;
 }
