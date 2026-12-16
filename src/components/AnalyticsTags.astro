@@ -1,94 +1,54 @@
 ---
 /**
- * Production-only third-party analytics loader.
+ * Production-only analytics loader.
  *
- * Base.astro mounts this component only for production builds. The browser
- * guard below provides a second line of defence if it is mounted elsewhere.
- * Configuration comes from the site's public analytics-config route; the
- * mirrored site settings are used only when that route cannot be read.
+ * Base.astro mounts this component only for production builds. The client
+ * script also checks NEXT_PUBLIC_BUILD_ENV before reading the stored
+ * analyticsTags and appending any vendor script to document.head. The
+ * component renders no visible markup.
  */
 ---
 
 <script>
   import {
     CLOUDFLARE_BEACON_SRC,
-    SITE_ANALYTICS,
+    CLARITY_SRC,
+    GA4_SRC,
+    GTM_SRC,
+    loadSiteAnalyticsTags,
+    type SiteAnalyticsTags,
   } from "../lib/site-analytics";
 
-  interface AnalyticsTags {
-    cloudflare?: string;
-    plausible?: { src?: string; domain?: string };
-  }
+  type ClarityQueue = ((...args: unknown[]) => void) & { q?: unknown[] };
 
-  interface AnalyticsConfigResponse {
-    analyticsTags?: unknown;
-  }
-
-  interface AnalyticsWindow {
+  interface AnalyticsWindow extends Window {
     __shipsiteAnalyticsTagsStarted?: boolean;
+    dataLayer?: unknown[];
+    gtag?: (...args: unknown[]) => void;
+    clarity?: ClarityQueue;
   }
 
-  const CONFIG_ENDPOINT = "/api/_site/analytics-config";
+  type Vendor = "ga4" | "clarity" | "gtm" | "cloudflare" | "plausible";
 
-  function nonEmptyString(value: unknown): string {
+  function nonEmpty(value: unknown): string {
     return typeof value === "string" ? value.trim() : "";
   }
 
-  /** Keep only the public Plausible and Cloudflare fields used by this site. */
-  function normalizeTags(value: unknown): AnalyticsTags {
-    if (!value || typeof value !== "object" || Array.isArray(value)) return {};
-    const raw = value as Record<string, unknown>;
-    const tags: AnalyticsTags = {};
-
-    const cloudflare = nonEmptyString(raw.cloudflare);
-    if (cloudflare) tags.cloudflare = cloudflare;
-
-    const plausibleRaw = raw.plausible;
-    if (plausibleRaw && typeof plausibleRaw === "object" && !Array.isArray(plausibleRaw)) {
-      const plausible = plausibleRaw as Record<string, unknown>;
-      const src = nonEmptyString(plausible.src);
-      const domain = nonEmptyString(plausible.domain);
-      if (src && domain) tags.plausible = { src, domain };
-    }
-
-    return tags;
-  }
-
-  /** Exact mirror of the analyticsTags stored in this site's own settings. */
-  function mirroredSiteTags(): AnalyticsTags {
-    const tags: AnalyticsTags = {};
-    const cloudflare = nonEmptyString(SITE_ANALYTICS.cloudflare?.token);
-    if (cloudflare) tags.cloudflare = cloudflare;
-
-    const src = nonEmptyString(SITE_ANALYTICS.plausible?.src);
-    const domain = nonEmptyString(SITE_ANALYTICS.plausible?.domain);
-    if (src && domain) tags.plausible = { src, domain };
-    return tags;
-  }
-
-  function scriptExists(src: string, vendor: "plausible" | "cloudflare"): boolean {
+  function hasScript(vendor: Vendor): boolean {
     const scripts = document.getElementsByTagName("script");
     for (let index = 0; index < scripts.length; index += 1) {
       const script = scripts.item(index);
-      if (!script) continue;
-      if (script.getAttribute("data-shipsite-analytics") === vendor) return true;
-      // Also recognise a tag installed by the host or an earlier page script.
-      if (script.getAttribute("src") === src || script.src === src) return true;
+      if (script && script.getAttribute("data-shipsite-analytics") === vendor) return true;
     }
     return false;
   }
 
-  function appendScript(
-    src: string,
-    vendor: "plausible" | "cloudflare",
-    attrs: Record<string, string>,
-  ): void {
-    if (!src || scriptExists(src, vendor)) return;
+  function appendScript(src: string, vendor: Vendor, attrs: Record<string, string> = {}): void {
+    if (!src || hasScript(vendor)) return;
     const head = document.head || document.getElementsByTagName("head")[0];
     if (!head) return;
 
     const script = document.createElement("script");
-    script.defer = true;
     script.async = true;
     script.src = src;
     script.setAttribute("data-shipsite-analytics", vendor);
@@ -98,52 +58,83 @@
     head.appendChild(script);
   }
 
-  function injectAnalyticsTags(tags: AnalyticsTags): void {
-    const plausibleSrc = nonEmptyString(tags.plausible?.src);
-    const plausibleDomain = nonEmptyString(tags.plausible?.domain);
-    if (plausibleSrc && plausibleDomain) {
-      appendScript(plausibleSrc, "plausible", { "data-domain": plausibleDomain });
-    }
-
-    const cloudflareToken = nonEmptyString(tags.cloudflare);
-    if (cloudflareToken) {
-      appendScript(CLOUDFLARE_BEACON_SRC, "cloudflare", {
-        "data-cf-beacon": JSON.stringify({ token: cloudflareToken }),
-      });
-    }
+  function loadGa4(id: string): void {
+    const ga4 = nonEmpty(id);
+    if (!ga4) return;
+    const win = window as AnalyticsWindow;
+    win.dataLayer = win.dataLayer || [];
+    const gtag: (...args: unknown[]) => void =
+      typeof win.gtag === "function"
+        ? win.gtag
+        : function () {
+            win.dataLayer?.push(arguments);
+          };
+    win.gtag = gtag;
+    gtag("js", new Date());
+    gtag("config", ga4);
+    appendScript(`${GA4_SRC}?id=${encodeURIComponent(ga4)}`, "ga4");
   }
 
-  /** null means the route failed; an empty object is a valid disabled config. */
-  async function readAnalyticsConfig(): Promise<AnalyticsTags | null> {
-    try {
-      const response = await fetch(CONFIG_ENDPOINT, {
-        method: "GET",
-        headers: { accept: "application/json" },
-        credentials: "same-origin",
-        cache: "no-store",
-      });
-      if (!response.ok) return null;
-      const data = (await response.json()) as AnalyticsConfigResponse;
-      if (!data || typeof data.analyticsTags !== "object" || data.analyticsTags === null) {
-        return null;
-      }
-      return normalizeTags(data.analyticsTags);
-    } catch {
-      return null;
+  function loadClarity(id: string): void {
+    const clarityId = nonEmpty(id);
+    if (!clarityId) return;
+    const win = window as AnalyticsWindow;
+    if (typeof win.clarity !== "function") {
+      const clarity = function () {
+        const current = win.clarity;
+        if (typeof current !== "function") return;
+        const queue = current.q || [];
+        queue.push(arguments);
+        current.q = queue;
+      };
+      win.clarity = clarity as ClarityQueue;
     }
+    appendScript(`${CLARITY_SRC}/${encodeURIComponent(clarityId)}`, "clarity");
   }
 
-  async function loadAnalyticsTags(): Promise<void> {
-    const configured = await readAnalyticsConfig();
-    injectAnalyticsTags(configured ?? mirroredSiteTags());
+  function loadGtm(id: string): void {
+    const gtm = nonEmpty(id);
+    if (!gtm) return;
+    const win = window as AnalyticsWindow;
+    win.dataLayer = win.dataLayer || [];
+    win.dataLayer.push({ "gtm.start": Date.now(), event: "gtm.js" });
+    appendScript(`${GTM_SRC}?id=${encodeURIComponent(gtm)}`, "gtm");
+  }
+
+  function loadCloudflare(token: string): void {
+    const beaconToken = nonEmpty(token);
+    if (!beaconToken) return;
+    appendScript(CLOUDFLARE_BEACON_SRC, "cloudflare", {
+      "data-cf-beacon": JSON.stringify({ token: beaconToken }),
+    });
+  }
+
+  function loadPlausible(tags: SiteAnalyticsTags): void {
+    const src = nonEmpty(tags.plausible?.src);
+    const domain = nonEmpty(tags.plausible?.domain);
+    if (!src || !domain) return;
+    appendScript(src, "plausible", { "data-domain": domain });
+  }
+
+  function injectAnalyticsTags(tags: SiteAnalyticsTags): void {
+    loadPlausible(tags);
+    loadGa4(tags.ga4 ?? "");
+    loadClarity(tags.clarity ?? "");
+    loadGtm(tags.gtm ?? "");
+    loadCloudflare(tags.cloudflare ?? "");
   }
 
   if (import.meta.env.NEXT_PUBLIC_BUILD_ENV === "production") {
-    const win = window as unknown as AnalyticsWindow;
-    // A module/script executed twice must never fetch and inject the tags twice.
+    const win = window as AnalyticsWindow;
     if (!win.__shipsiteAnalyticsTagsStarted) {
       win.__shipsiteAnalyticsTagsStarted = true;
-      void loadAnalyticsTags();
+      void loadSiteAnalyticsTags()
+        .then((tags) => {
+          injectAnalyticsTags(tags);
+        })
+        .catch(() => {
+          // Measurement must never affect page rendering.
+        });
     }
   }
 </script>

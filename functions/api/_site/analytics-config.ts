@@ -6,16 +6,21 @@
  *   200  {
  *          "analyticsTags": {
  *            "cloudflare": "...",
- *            "plausible": { "src": "...", "domain": "..." }
+ *            "plausible": { "src": "...", "domain": "..." },
+ *            "gtm": "...", "ga4": "...", "clarity": "..."
  *          },
- *          "enabled": { "cloudflare": true, "plausible": true }
+ *          "enabled": {
+ *            "cloudflare": true, "plausible": true,
+ *            "gtm": false, "ga4": true, "clarity": true
+ *          }
  *        }
  *
- * Disabled or incomplete vendors are omitted from analyticsTags. The primary
- * source is the singleton row in site_analytics_config
- * (migrations/0004_site_analytics_config.sql). For deployments where that
- * migration has not been applied yet, the existing site_settings row under
- * analyticsTags is used as a compatibility fallback.
+ * The primary source is the analyticsTags row in site_settings
+ * (migrations/0005_site_analytics_tags_prod.sql), the same row read by
+ * GET /api/_site/settings. For deployments where that migration has not been
+ * applied yet, the singleton row in site_analytics_config
+ * (migrations/0004_site_analytics_config.sql) is used as a compatibility
+ * fallback. Missing or incomplete vendors are omitted from analyticsTags.
  *
  *   405  any other method, with an `Allow: GET` header
  *   500  D1 unavailable or neither configuration source can be read
@@ -45,11 +50,17 @@ interface PagesContextLike {
 interface AnalyticsTags {
   cloudflare?: string;
   plausible?: { src: string; domain: string };
+  gtm?: string;
+  ga4?: string;
+  clarity?: string;
 }
 
 interface EnabledTags {
   cloudflare: boolean;
   plausible: boolean;
+  gtm: boolean;
+  ga4: boolean;
+  clarity: boolean;
 }
 
 interface ConfigRow {
@@ -100,8 +111,26 @@ function isEnabled(value: unknown): boolean {
   return value === 1 || value === "1" || value === true;
 }
 
+function enabledFromTags(tags: AnalyticsTags): EnabledTags {
+  return {
+    cloudflare: Boolean(tags.cloudflare),
+    plausible: Boolean(tags.plausible),
+    gtm: Boolean(tags.gtm),
+    ga4: Boolean(tags.ga4),
+    clarity: Boolean(tags.clarity),
+  };
+}
+
+function hasAnyTag(tags: AnalyticsTags): boolean {
+  return Boolean(tags.cloudflare || tags.plausible || tags.gtm || tags.ga4 || tags.clarity);
+}
+
 function configResponse(analyticsTags: AnalyticsTags, enabled: EnabledTags): Response {
   return jsonResponse({ analyticsTags, enabled }, 200, CACHE_CONTROL);
+}
+
+function emptyResponse(): Response {
+  return configResponse({}, enabledFromTags({}));
 }
 
 function responseFromConfigRow(row: ConfigRow): Response {
@@ -116,16 +145,20 @@ function responseFromConfigRow(row: ConfigRow): Response {
   if (cloudflareEnabled && cloudflare) analyticsTags.cloudflare = cloudflare;
 
   return configResponse(analyticsTags, {
-    plausible,
     cloudflare: cloudflareEnabled,
+    plausible,
+    gtm: false,
+    ga4: false,
+    clarity: false,
   });
 }
 
-/** Keeps only the public fields supported by this endpoint. */
+/** Keeps only the public analytics tag fields the page understands. */
 function normalizeSettingsTags(value: unknown): AnalyticsTags {
   if (!value || typeof value !== "object" || Array.isArray(value)) return {};
   const raw = value as Record<string, unknown>;
   const tags: AnalyticsTags = {};
+
   const cloudflare = nonEmptyString(raw.cloudflare);
   if (cloudflare) tags.cloudflare = cloudflare;
 
@@ -136,6 +169,13 @@ function normalizeSettingsTags(value: unknown): AnalyticsTags {
     const domain = nonEmptyString(plausible.domain);
     if (src && domain) tags.plausible = { src, domain };
   }
+
+  const gtm = nonEmptyString(raw.gtm);
+  if (gtm) tags.gtm = gtm;
+  const ga4 = nonEmptyString(raw.ga4);
+  if (ga4) tags.ga4 = ga4;
+  const clarity = nonEmptyString(raw.clarity);
+  if (clarity) tags.clarity = clarity;
 
   return tags;
 }
@@ -151,15 +191,27 @@ function parseSettingsTags(value: unknown): AnalyticsTags {
 
 function responseFromSettings(value: unknown): Response {
   const analyticsTags = parseSettingsTags(value);
-  return configResponse(analyticsTags, {
-    plausible: Boolean(analyticsTags.plausible),
-    cloudflare: Boolean(analyticsTags.cloudflare),
-  });
+  return configResponse(analyticsTags, enabledFromTags(analyticsTags));
 }
 
 async function handleGet(context: PagesContextLike): Promise<Response> {
   const db = pickD1(context.env);
   if (!db) return jsonResponse({ error: "storage_unavailable" }, 500);
+
+  let settingsReadOk = false;
+  try {
+    const row = await db
+      .prepare("SELECT value FROM site_settings WHERE key = ?")
+      .bind(SETTINGS_KEY)
+      .first<{ value?: unknown }>();
+    settingsReadOk = true;
+    if (hasAnyTag(parseSettingsTags(row?.value))) {
+      return responseFromSettings(row?.value);
+    }
+  } catch {
+    // The compatibility config table below covers a database where the
+    // site_settings table has not been migrated yet.
+  }
 
   try {
     const row = await db
@@ -168,18 +220,9 @@ async function handleGet(context: PagesContextLike): Promise<Response> {
       )
       .first<ConfigRow>();
     if (row) return responseFromConfigRow(row);
+    return emptyResponse();
   } catch {
-    // The compatibility settings read below also covers a database where the
-    // new table has not been migrated yet.
-  }
-
-  try {
-    const row = await db
-      .prepare("SELECT value FROM site_settings WHERE key = ?")
-      .bind(SETTINGS_KEY)
-      .first<{ value?: unknown }>();
-    return responseFromSettings(row?.value);
-  } catch {
+    if (settingsReadOk) return emptyResponse();
     return jsonResponse({ error: "storage_error" }, 500);
   }
 }
