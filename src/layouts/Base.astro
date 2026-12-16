@@ -221,7 +221,7 @@ const siteJsonLd = [
     <meta name="twitter:title" content={title} />
     <meta name="twitter:description" content={description} />
     <meta name="twitter:image" content={ogImage} />
-    <!-- Third-party tags exist only in production output. -->
+    <!-- Production-only analytics tags; the component renders no visible markup. -->
     {productionBuild && <AnalyticsTags />}
     <!-- The site's own page_view measurement remains active on preview too. -->
     <script>
