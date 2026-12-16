@@ -14,6 +14,14 @@
  * from the stored `analyticsTags.plausible.src`, never written here.
  */
 
+declare global {
+  interface ImportMetaEnv {
+    readonly NEXT_PUBLIC_BUILD_ENV?: string;
+  }
+}
+
+declare const __SITE_BUILD_ENV__: string | undefined;
+
 export interface CloudflareAnalyticsTag {
   /** Cloudflare Web Analytics token, passed as data-cf-beacon={"token": ...}. */
   token: string;
@@ -61,9 +69,17 @@ export const SITE_ANALYTICS: SiteAnalyticsTags = {};
  */
 export function resolveBuildEnv(): string {
   try {
-    const meta = import.meta as unknown as { env?: Record<string, string | undefined> };
-    const fromVite = meta.env?.NEXT_PUBLIC_BUILD_ENV;
+    // Vite replaces this exact expression at build time (astro.config.mjs).
+    const fromVite = import.meta.env.NEXT_PUBLIC_BUILD_ENV;
     if (typeof fromVite === "string" && fromVite.trim()) return fromVite.trim();
+  } catch {
+    // Fall through to the other build-time markers.
+  }
+  try {
+    // astro.config.mjs also defines __SITE_BUILD_ENV__; `typeof` keeps this
+    // safe if the module is evaluated outside Vite.
+    const fromDefine = typeof __SITE_BUILD_ENV__ === "string" ? __SITE_BUILD_ENV__ : "";
+    if (fromDefine.trim()) return fromDefine.trim();
   } catch {
     // Fall through to the Node environment.
   }
