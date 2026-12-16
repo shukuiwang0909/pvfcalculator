@@ -45,8 +45,7 @@
 
   function appendScript(src: string, vendor: Vendor, attrs: Record<string, string> = {}): void {
     if (!src || hasScript(vendor)) return;
-    const head = document.head || document.getElementsByTagName("head")[0];
-    if (!head) return;
+    if (!document.head) return;
 
     const script = document.createElement("script");
     script.async = true;
@@ -55,20 +54,18 @@
     for (const key of Object.keys(attrs)) {
       script.setAttribute(key, attrs[key]);
     }
-    head.appendChild(script);
+    document.head.appendChild(script);
   }
 
   function loadGa4(id: string): void {
     const ga4 = nonEmpty(id);
     if (!ga4) return;
     const win = window as AnalyticsWindow;
-    win.dataLayer = win.dataLayer || [];
-    const gtag: (...args: unknown[]) => void =
-      typeof win.gtag === "function"
-        ? win.gtag
-        : function () {
-            win.dataLayer?.push(arguments);
-          };
+    const dataLayer = win.dataLayer || [];
+    win.dataLayer = dataLayer;
+    const gtag: (...args: unknown[]) => void = function () {
+      dataLayer.push(arguments);
+    };
     win.gtag = gtag;
     gtag("js", new Date());
     gtag("config", ga4);
@@ -79,16 +76,13 @@
     const clarityId = nonEmpty(id);
     if (!clarityId) return;
     const win = window as AnalyticsWindow;
-    if (typeof win.clarity !== "function") {
-      const clarity = function () {
-        const current = win.clarity;
-        if (typeof current !== "function") return;
-        const queue = current.q || [];
-        queue.push(arguments);
-        current.q = queue;
+    win.clarity =
+      win.clarity ||
+      function () {
+        const clarity = win.clarity;
+        if (!clarity) return;
+        (clarity.q = clarity.q || []).push(arguments);
       };
-      win.clarity = clarity as ClarityQueue;
-    }
     appendScript(`${CLARITY_SRC}/${encodeURIComponent(clarityId)}`, "clarity");
   }
 
@@ -116,12 +110,12 @@
     appendScript(src, "plausible", { "data-domain": domain });
   }
 
-  function injectAnalyticsTags(tags: SiteAnalyticsTags): void {
-    loadPlausible(tags);
-    loadGa4(tags.ga4 ?? "");
-    loadClarity(tags.clarity ?? "");
-    loadGtm(tags.gtm ?? "");
-    loadCloudflare(tags.cloudflare ?? "");
+  function injectAnalyticsTags(analyticsTags: SiteAnalyticsTags): void {
+    loadPlausible(analyticsTags);
+    loadGa4(analyticsTags.ga4 ?? "");
+    loadClarity(analyticsTags.clarity ?? "");
+    loadGtm(analyticsTags.gtm ?? "");
+    loadCloudflare(analyticsTags.cloudflare ?? "");
   }
 
   if (import.meta.env.NEXT_PUBLIC_BUILD_ENV === "production") {
@@ -129,8 +123,8 @@
     if (!win.__shipsiteAnalyticsTagsStarted) {
       win.__shipsiteAnalyticsTagsStarted = true;
       void loadSiteAnalyticsTags()
-        .then((tags) => {
-          injectAnalyticsTags(tags);
+        .then((analyticsTags) => {
+          injectAnalyticsTags(analyticsTags);
         })
         .catch(() => {
           // Measurement must never affect page rendering.
