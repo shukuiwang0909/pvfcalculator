@@ -1,0 +1,496 @@
+---
+import Base from '../layouts/Base.astro';
+import {
+  calculateShippingWeight,
+  SHIPPING_FLANGE_TYPE_INFO,
+  SHIPPING_PRESSURE_CLASSES,
+  PACKAGING_WEIGHT_FACTOR,
+  STACKING_VOLUME_FACTOR,
+  CRATE_VOID_FACTOR,
+  AIR_VOLUMETRIC_DIVISOR_CM3_PER_KG,
+  SEA_REVENUE_KG_PER_M3,
+} from '../lib/flange-shipping-calculations';
+
+const title = 'Flange Shipping Weight Calculator | ASME B16.5 Batch & Transport Weight';
+const description = 'Free ASME B16.5 flange shipping weight calculator. Estimate single-piece weight, flange batch shipping weight, packed volume and chargeable transport weight for WN, SO, BL, SW, THD and LJ flanges by class, NPS and quantity.';
+const canonical = 'https://pvfcalculator.com/flange-shipping-weight-calculator/';
+
+const DEFAULT_TYPE = 'WN';
+const DEFAULT_CLASS = 150;
+const DEFAULT_NPS = '2';
+const DEFAULT_QTY = 10;
+
+const NPS_OPTIONS = ['1/2', '3/4', '1', '1-1/4', '1-1/2', '2', '2-1/2', '3', '4', '6', '8', '10', '12'];
+
+const defaultNpsOptions = NPS_OPTIONS.filter(
+  (nps) => calculateShippingWeight(DEFAULT_TYPE, DEFAULT_CLASS, nps, 1) !== null
+);
+
+const initialResult = calculateShippingWeight(DEFAULT_TYPE, DEFAULT_CLASS, DEFAULT_NPS, DEFAULT_QTY);
+
+const fmt = (value: number, digits = 2) =>
+  value.toLocaleString('en-US', { minimumFractionDigits: digits, maximumFractionDigits: digits });
+
+const quickReferenceRows = [
+  { type: 'WN', cls: 150, nps: '2', qty: 10 },
+  { type: 'WN', cls: 150, nps: '6', qty: 10 },
+  { type: 'SO', cls: 300, nps: '4', qty: 20 },
+  { type: 'BL', cls: 150, nps: '8', qty: 5 },
+  { type: 'WN', cls: 600, nps: '10', qty: 4 },
+  { type: 'BL', cls: 300, nps: '12', qty: 2 },
+];
+
+const quickReference = quickReferenceRows.flatMap((row) => {
+  const result = calculateShippingWeight(row.type, row.cls, row.nps, row.qty);
+  return result ? [{ ...row, result }] : [];
+});
+
+const faqs = [
+  {
+    q: 'What is a flange batch shipping weight?',
+    a: 'A flange batch shipping weight is the total weight of a group of flanges as it is prepared for transport. It starts with the bare-steel weight of each flange, multiplies by the quantity, then adds an allowance for export crating, pallets and dunnage. This calculator reports the bare batch weight and the crated shipping weight separately so you can see where the difference comes from.'
+  },
+  {
+    q: 'How do you calculate flange transport weight for a shipment?',
+    a: 'The calculator follows the shipment through four steps: piece weight from the ASME B16.5 class and NPS, batch weight from the quantity, packed volume from the flange envelope plus stacking and crate factors, and finally the chargeable transport weight. The chargeable figure is the greater of the crated weight, the air dimensional weight (packed volume ÷ 6000 cm³/kg) and the LCL sea revenue weight (packed volume in m³ × 1000 kg).'
+  },
+  {
+    q: 'Why is the shipping weight higher than the batch weight?',
+    a: 'The difference is packaging. Crates, pallets, strapping, VCI wrapping and dunnage add about 15% to the bare-steel batch weight in this model. Volumetric air or sea charges can also govern for unusually bulky packing, though dense steel flanges are usually weight-limited. The result panel shows both the crated weight and the volumetric weights so you can see which one controls.'
+  },
+  {
+    q: 'Which ASME B16.5 types, classes and NPS are covered?',
+    a: 'The calculator covers weld neck (WN), slip on (SO), blind (BL), socket weld (SW), threaded (THD) and lap joint (LJ) flanges. Pressure classes are 150, 300, 600, 900, 1500 and 2500; Class 400 is not in the reference dataset. NPS coverage follows the dataset, from 1/2 through 12 inches where those rows exist, with the same size gaps as the class tables.'
+  },
+  {
+    q: 'Can I use this for 整批发运重量 or a supplier packing list check?',
+    a: 'Yes. The Chinese 整批发运重量 is the same batch shipping weight concept. Use the result as a planning check before you request a packing list from the supplier. Actual crate dimensions, pallet counts, material grade and manufacturing tolerance can move the final gross weight by a few percent, so confirm the booked weight with the forwarder or mill.'
+  },
+  {
+    q: 'Why does the calculated weight differ from a mill certificate or catalog?',
+    a: 'The reference dataset stores one approximate weld-neck weight per class and NPS, and the other types are derived with catalogue planning factors. Real flanges vary with bore, hub geometry, raised-face height, material density and tolerances. The estimator is intended for freight planning and early rule-of-thumb checks, not for lifting plans or contractual weight guarantees.'
+  }
+];
+
+const faqJsonLd = {
+  '@context': 'https://schema.org',
+  '@type': 'FAQPage',
+  'mainEntity': faqs.map((f) => ({
+    '@type': 'Question',
+    'name': f.q,
+    'acceptedAnswer': { '@type': 'Answer', 'text': f.a }
+  }))
+};
+
+const appJsonLd = {
+  '@context': 'https://schema.org',
+  '@type': 'WebApplication',
+  'name': 'Flange Shipping Weight Calculator',
+  'url': canonical,
+  'applicationCategory': 'EngineeringApplication',
+  'operatingSystem': 'Any (web browser)',
+  'description': description,
+  'offers': { '@type': 'Offer', 'price': '0', 'priceCurrency': 'USD' },
+  'provider': { '@type': 'Organization', 'name': 'pvfcalculator.com', 'url': 'https://pvfcalculator.com/' }
+};
+
+const breadcrumbItems = [
+  { name: 'Home', url: '/' },
+  { name: 'Flange Weight Calculator', url: '/flange-weight-calculator/' },
+  { name: 'Flange Shipping Weight Calculator', url: '/flange-shipping-weight-calculator/' },
+];
+---
+<Base title={title} description={description} canonical={canonical} jsonLd={[faqJsonLd, appJsonLd]} breadcrumbItems={breadcrumbItems} ctaHref='#calculator'>
+  <div class='mx-auto max-w-6xl px-4 py-8 sm:py-10'>
+    <!-- Hero -->
+    <div class='mb-8'>
+      <h1 class='text-3xl font-extrabold tracking-tight text-theme-primary sm:text-4xl'>
+        Flange Shipping Weight Calculator <span class='accent-text'>(ASME B16.5)</span>
+      </h1>
+      <p class='mt-3 max-w-3xl text-theme-secondary'>
+        Estimate the single-piece weight, <strong>flange batch shipping weight</strong>, packed volume and
+        chargeable <strong>flange transport weight</strong> before you book freight. Pick an ASME B16.5 flange
+        type, pressure class, NPS and quantity. The result uses documented crating, stacking and volumetric
+        factors, so it reflects the shipment rather than the bare flange alone. If you are checking a Chinese
+        supplier quotation, the same figure is the <span lang='zh-CN'>整批发运重量</span>.
+      </p>
+      <p class='mt-2 text-sm text-theme-muted'>
+        For single-piece weight only, use the <a href='/flange-weight-calculator/' class='accent-text hover:underline'>flange weight calculator</a>.
+      </p>
+    </div>
+
+    <!-- Calculator -->
+    <section id='calculator' class='card p-4 sm:p-6' aria-label='Flange shipping weight calculator'>
+      <h2 class='mb-4 text-lg font-bold text-theme-primary'>Calculate a flange batch shipping weight</h2>
+      <div class='grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4'>
+        <div>
+          <label for='shipping-type' class='mb-1 block text-sm font-semibold text-theme-secondary'>Flange Type</label>
+          <select id='shipping-type' class='field w-full rounded-lg px-3 py-2 text-sm'>
+            {SHIPPING_FLANGE_TYPE_INFO.map((t) => (
+              <option value={t.id} selected={t.id === DEFAULT_TYPE}>{t.name} ({t.id})</option>
+            ))}
+          </select>
+          <p id='shipping-type-note' class='mt-1 text-xs text-theme-muted'>
+            Reference weight, taken straight from approxKgWN. Weight factor: 1.00 × weld-neck reference.
+          </p>
+        </div>
+        <div>
+          <label for='shipping-class' class='mb-1 block text-sm font-semibold text-theme-secondary'>Pressure Class</label>
+          <select id='shipping-class' class='field w-full rounded-lg px-3 py-2 text-sm'>
+            {SHIPPING_PRESSURE_CLASSES.map((cls) => (
+              <option value={cls} selected={cls === DEFAULT_CLASS}>Class {cls}</option>
+            ))}
+          </select>
+        </div>
+        <div>
+          <label for='shipping-nps' class='mb-1 block text-sm font-semibold text-theme-secondary'>Nominal Size (NPS)</label>
+          <select id='shipping-nps' class='field w-full rounded-lg px-3 py-2 text-sm'>
+            {defaultNpsOptions.map((nps) => (
+              <option value={nps} selected={nps === DEFAULT_NPS}>NPS {nps}</option>
+            ))}
+          </select>
+        </div>
+        <div>
+          <label for='shipping-qty' class='mb-1 block text-sm font-semibold text-theme-secondary'>Quantity</label>
+          <input id='shipping-qty' type='number' min='1' max='100000' step='1' value={DEFAULT_QTY} class='field w-full rounded-lg px-3 py-2 text-sm' />
+        </div>
+      </div>
+
+      <div class='mt-6 grid grid-cols-1 gap-4 lg:grid-cols-3'>
+        <div id='shipping-results' class='result-panel rounded-xl p-5 lg:col-span-2'>
+          <p class='text-xs font-medium uppercase tracking-wider text-theme-muted'>Estimated shipment</p>
+          <p id='out-summary' class='mt-1 text-sm font-semibold text-theme-secondary'>
+            {initialResult ? `${initialResult.typeName} (${initialResult.type}) · ${initialResult.classLabel} · NPS ${initialResult.nps} · ${initialResult.quantity} pcs` : '—'}
+          </p>
+          <div class='mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4'>
+            <div>
+              <p class='text-xs text-theme-muted'>Single-piece weight</p>
+              <p class='mt-1 text-2xl font-extrabold tabular-nums text-theme-primary'><span id='out-single'>{initialResult ? `${fmt(initialResult.unitWeightKg, 2)} kg` : '—'}</span></p>
+              <p class='text-xs text-theme-muted'><span id='out-single-lb'>{initialResult ? `${fmt(initialResult.unitWeightLb, 2)} lb` : ''}</span></p>
+            </div>
+            <div>
+              <p class='text-xs text-theme-muted'>Batch total weight</p>
+              <p class='mt-1 text-2xl font-extrabold tabular-nums text-theme-primary'><span id='out-batch'>{initialResult ? `${fmt(initialResult.batchWeightKg, 2)} kg` : '—'}</span></p>
+              <p class='text-xs text-theme-muted'><span id='out-batch-lb'>{initialResult ? `${fmt(initialResult.batchWeightLb, 2)} lb` : ''}</span></p>
+            </div>
+            <div>
+              <p class='text-xs text-theme-muted'>Packed volume</p>
+              <p class='mt-1 text-2xl font-extrabold tabular-nums text-theme-primary'><span id='out-volume'>{initialResult ? `${fmt(initialResult.packedVolumeM3, 4)} m³` : '—'}</span></p>
+              <p class='text-xs text-theme-muted'><span id='out-volume-ft3'>{initialResult ? `${fmt(initialResult.packedVolumeFt3, 2)} ft³` : ''}</span></p>
+            </div>
+            <div>
+              <p class='text-xs text-theme-muted'>Estimated shipping weight</p>
+              <p class='mt-1 text-2xl font-extrabold tabular-nums accent-text'><span id='out-shipping'>{initialResult ? `${fmt(initialResult.shippingWeightKg, 2)} kg` : '—'}</span></p>
+              <p class='text-xs text-theme-muted'><span id='out-shipping-lb'>{initialResult ? `${fmt(initialResult.shippingWeightLb, 2)} lb` : ''}</span></p>
+            </div>
+          </div>
+          <div class='mt-4 border-t border-theme pt-3 text-sm'>
+            <div class='flex justify-between py-1'><span class='text-theme-muted'>Crated weight (batch × {PACKAGING_WEIGHT_FACTOR})</span><span class='font-semibold text-theme-secondary' id='out-crated'>{initialResult ? `${fmt(initialResult.cratedWeightKg, 2)} kg` : '—'}</span></div>
+            <div class='flex justify-between py-1'><span class='text-theme-muted'>Air volumetric weight</span><span class='font-semibold text-theme-secondary' id='out-air'>{initialResult ? `${fmt(initialResult.airVolumetricWeightKg, 2)} kg` : '—'}</span></div>
+            <div class='flex justify-between py-1'><span class='text-theme-muted'>LCL sea volumetric weight</span><span class='font-semibold text-theme-secondary' id='out-sea'>{initialResult ? `${fmt(initialResult.seaVolumetricWeightKg, 2)} kg` : '—'}</span></div>
+          </div>
+          <p id='out-note' class='mt-3 text-xs text-theme-muted'></p>
+        </div>
+        <div class='card lg:col-span-1'>
+          <p class='mb-2 text-xs font-semibold uppercase tracking-wider text-theme-muted'>Packaging assumptions</p>
+          <dl class='space-y-2 text-sm'>
+            <div class='flex justify-between gap-3'><dt class='text-theme-muted'>Packaging weight</dt><dd class='font-semibold text-theme-secondary'>× {PACKAGING_WEIGHT_FACTOR}</dd></div>
+            <div class='flex justify-between gap-3'><dt class='text-theme-muted'>Stacking factor</dt><dd class='font-semibold text-theme-secondary'>× {STACKING_VOLUME_FACTOR}</dd></div>
+            <div class='flex justify-between gap-3'><dt class='text-theme-muted'>Crate void</dt><dd class='font-semibold text-theme-secondary'>× {CRATE_VOID_FACTOR}</dd></div>
+            <div class='flex justify-between gap-3'><dt class='text-theme-muted'>Air divisor</dt><dd class='font-semibold text-theme-secondary'>{AIR_VOLUMETRIC_DIVISOR_CM3_PER_KG} cm³/kg</dd></div>
+            <div class='flex justify-between gap-3'><dt class='text-theme-muted'>LCL sea revenue ton</dt><dd class='font-semibold text-theme-secondary'>{SEA_REVENUE_KG_PER_M3} kg/m³</dd></div>
+          </dl>
+          <p class='mt-3 text-xs leading-relaxed text-theme-muted'>
+            Crated weight = batch weight × {PACKAGING_WEIGHT_FACTOR}. Packed volume uses the flange bounding
+            cylinder (OD × minimum thickness) × quantity × {STACKING_VOLUME_FACTOR} stacking × {CRATE_VOID_FACTOR}
+            crate void. Chargeable shipping weight is the greater of crated weight and the air or LCL sea
+            volumetric weight.
+          </p>
+        </div>
+      </div>
+    </section>
+
+    <!-- How it works -->
+    <section class='mt-10' aria-label='How the flange batch shipping weight is calculated'>
+      <h2 class='mb-3 text-xl font-bold text-theme-primary'>How the flange batch shipping weight is estimated</h2>
+      <div class='grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-4'>
+        <div class='card p-4'>
+          <p class='text-xs font-semibold uppercase tracking-wider accent-text'>Step 1</p>
+          <h3 class='mt-1 font-bold text-theme-primary'>Piece weight by type</h3>
+          <p class='mt-2 text-sm leading-relaxed text-theme-secondary'>
+            The ASME B16.5 reference column gives a weld-neck weight for each class and NPS. Other types use
+            catalogue planning factors: slip-on 0.92, blind 1.12, socket weld 0.95, threaded 0.95 and lap joint 0.88.
+          </p>
+        </div>
+        <div class='card p-4'>
+          <p class='text-xs font-semibold uppercase tracking-wider accent-text'>Step 2</p>
+          <h3 class='mt-1 font-bold text-theme-primary'>Batch and crating</h3>
+          <p class='mt-2 text-sm leading-relaxed text-theme-secondary'>
+            Multiply the piece weight by the quantity for the bare batch weight, then apply the
+            {PACKAGING_WEIGHT_FACTOR} packaging factor for export crates, pallets, strapping and dunnage.
+          </p>
+        </div>
+        <div class='card p-4'>
+          <p class='text-xs font-semibold uppercase tracking-wider accent-text'>Step 3</p>
+          <h3 class='mt-1 font-bold text-theme-primary'>Packed volume</h3>
+          <p class='mt-2 text-sm leading-relaxed text-theme-secondary'>
+            Each flange is modelled as its bounding cylinder (outside diameter × minimum thickness). Multiply by
+            quantity, then by {STACKING_VOLUME_FACTOR} for face-to-face stacking and {CRATE_VOID_FACTOR} for crate void.
+          </p>
+        </div>
+        <div class='card p-4'>
+          <p class='text-xs font-semibold uppercase tracking-wider accent-text'>Step 4</p>
+          <h3 class='mt-1 font-bold text-theme-primary'>Chargeable weight</h3>
+          <p class='mt-2 text-sm leading-relaxed text-theme-secondary'>
+            Compare crated weight with air dimensional weight (packed volume ÷ {AIR_VOLUMETRIC_DIVISOR_CM3_PER_KG} cm³/kg)
+            and LCL sea weight (packed volume in m³ × {SEA_REVENUE_KG_PER_M3} kg). The largest figure is the shipping weight.
+          </p>
+        </div>
+      </div>
+    </section>
+
+    <!-- Quick reference -->
+    <section class='mt-10' aria-label='Flange shipping weight quick reference'>
+      <h2 class='mb-1 text-xl font-bold text-theme-primary'>Flange batch shipping weight quick reference</h2>
+      <p class='mb-3 max-w-3xl text-sm text-theme-secondary'>
+        Representative batches calculated with the same module as the interactive tool. Piece and batch weights
+        are bare steel; shipping weight is the chargeable estimate after the packaging and volumetric rules below.
+      </p>
+      <div class='overflow-x-auto rounded-xl border border-theme bg-theme-secondary'>
+        <table class='w-full min-w-[46rem] border-collapse text-sm'>
+          <caption class='sr-only'>
+            ASME B16.5 flange shipping weight examples showing flange type, pressure class, NPS, quantity,
+            single-piece weight, batch weight, packed volume and estimated shipping weight in kilograms.
+          </caption>
+          <thead>
+            <tr class='bg-theme-tertiary'>
+              <th scope='col' class='whitespace-nowrap border-b border-theme px-3 py-2.5 text-left text-xs font-semibold uppercase tracking-wider text-theme-muted'>Type</th>
+              <th scope='col' class='whitespace-nowrap border-b border-theme px-3 py-2.5 text-left text-xs font-semibold uppercase tracking-wider text-theme-muted'>Class</th>
+              <th scope='col' class='whitespace-nowrap border-b border-theme px-3 py-2.5 text-left text-xs font-semibold uppercase tracking-wider text-theme-muted'>NPS</th>
+              <th scope='col' class='whitespace-nowrap border-b border-theme px-3 py-2.5 text-right text-xs font-semibold uppercase tracking-wider text-theme-muted'>Qty</th>
+              <th scope='col' class='whitespace-nowrap border-b border-theme px-3 py-2.5 text-right text-xs font-semibold uppercase tracking-wider text-theme-muted'>Piece (kg)</th>
+              <th scope='col' class='whitespace-nowrap border-b border-theme px-3 py-2.5 text-right text-xs font-semibold uppercase tracking-wider text-theme-muted'>Batch (kg)</th>
+              <th scope='col' class='whitespace-nowrap border-b border-theme px-3 py-2.5 text-right text-xs font-semibold uppercase tracking-wider text-theme-muted'>Packed volume (m³)</th>
+              <th scope='col' class='whitespace-nowrap border-b border-theme px-3 py-2.5 text-right text-xs font-semibold uppercase tracking-wider text-theme-muted'>Shipping (kg)</th>
+            </tr>
+          </thead>
+          <tbody class='divide-y divide-theme'>
+            {quickReference.map(({ result }) => (
+              <tr class='hover:bg-theme-tertiary'>
+                <th scope='row' class='whitespace-nowrap px-3 py-2 text-left font-semibold text-theme-primary'>
+                  {result.typeName} ({result.type})
+                </th>
+                <td class='whitespace-nowrap px-3 py-2 text-theme-secondary'>{result.classLabel}</td>
+                <td class='whitespace-nowrap px-3 py-2 text-theme-secondary'>NPS {result.nps}</td>
+                <td class='whitespace-nowrap px-3 py-2 text-right font-mono text-theme-secondary'>{result.quantity}</td>
+                <td class='whitespace-nowrap px-3 py-2 text-right font-mono text-theme-secondary'>{fmt(result.unitWeightKg, 2)}</td>
+                <td class='whitespace-nowrap px-3 py-2 text-right font-mono text-theme-secondary'>{fmt(result.batchWeightKg, 2)}</td>
+                <td class='whitespace-nowrap px-3 py-2 text-right font-mono text-theme-secondary'>{fmt(result.packedVolumeM3, 4)}</td>
+                <td class='whitespace-nowrap px-3 py-2 text-right font-mono font-semibold text-theme-primary'>{fmt(result.shippingWeightKg, 2)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <p class='mt-2 text-xs text-theme-muted'>
+        Values are indicative freight estimates for carbon-steel flanges. For a specific batch, confirm packing
+        dimensions and gross weight with the supplier before booking freight.
+      </p>
+    </section>
+
+    <!-- Packaging assumptions -->
+    <section class='mt-10' aria-label='Packaging and freight assumptions'>
+      <h2 class='mb-3 text-xl font-bold text-theme-primary'>Packaging and freight assumptions</h2>
+      <div class='card p-5 text-sm leading-relaxed text-theme-secondary'>
+        <ul class='list-disc space-y-2 pl-5'>
+          <li><strong>Bare steel first.</strong> Each piece starts from the ASME B16.5 weld-neck reference weight in the dataset, adjusted by the type factor (WN 1.00, SO 0.92, BL 1.12, SW 0.95, THD 0.95, LJ 0.88).</li>
+          <li><strong>Export crating.</strong> Crates, pallets, strapping, VCI wrapping and dunnage are estimated at {PACKAGING_WEIGHT_FACTOR} × the bare batch weight (15% packaging allowance).</li>
+          <li><strong>Stacked envelope.</strong> Each flange is treated as a bounding cylinder of outside diameter × minimum thickness. Face-to-face stacking uses a {STACKING_VOLUME_FACTOR} factor, then crates, pallets and dunnage add a {CRATE_VOID_FACTOR} void factor.</li>
+          <li><strong>Air and LCL sea.</strong> Air dimensional weight is packed volume ÷ {AIR_VOLUMETRIC_DIVISOR_CM3_PER_KG} cm³/kg. LCL sea freight uses a revenue ton of {SEA_REVENUE_KG_PER_M3} kg per cubic metre. The reported shipping weight is the higher of the crated weight and the two volumetric weights.</li>
+          <li><strong>What is not modelled.</strong> Raised-face relief, bolt holes, hub taper, pallet footprint limitations and container utilization are not modelled separately. For dense steel flanges the crated weight usually governs; confirm final chargeable weight with the forwarder.</li>
+        </ul>
+      </div>
+    </section>
+
+    <!-- FAQ -->
+    <section class='mt-10' aria-label='Frequently asked questions'>
+      <h2 class='mb-4 text-xl font-bold text-theme-primary'>Frequently Asked Questions</h2>
+      <div class='space-y-3'>
+        {faqs.map((f) => (
+          <details class='group card open:shadow-md'>
+            <summary class='cursor-pointer list-none px-5 py-3.5 text-sm font-semibold text-theme-secondary marker:hidden group-open:accent-text'>
+              {f.q}
+              <span class='float-right text-theme-muted transition group-open:rotate-45 group-open:accent-text'>+</span>
+            </summary>
+            <p class='px-5 pb-4 text-sm leading-relaxed text-theme-secondary'>{f.a}</p>
+          </details>
+        ))}
+      </div>
+    </section>
+
+    <!-- Internal links -->
+    <section class='mt-12 rounded-xl bg-ink-900 border border-theme p-6 text-theme-primary' aria-label='Related tools'>
+      <h2 class='mb-3 text-lg font-bold'>Related Flange Tools</h2>
+      <p class='mb-4 text-sm text-theme-secondary'>
+        Need the single-piece weight or the dimensional reference? Start with the
+        <a href='/flange-weight-calculator/' class='accent-text font-semibold hover:underline'>ASME B16.5 flange weight calculator</a>,
+        browse the <a href='/flange-weight-chart/' class='accent-text font-semibold hover:underline'>flange weight chart</a>,
+        or check bolt sizes on the <a href='/flange-bolt-chart/' class='accent-text font-semibold hover:underline'>flange bolt chart</a>.
+      </p>
+      <div class='grid grid-cols-1 gap-3 text-sm sm:grid-cols-2 lg:grid-cols-4'>
+        <a href='/flange-weight-calculator/' class='rounded-lg bg-ink-800 p-3 transition hover:bg-ink-700'>→ Flange Weight Calculator</a>
+        <a href='/flange-weight-chart/' class='rounded-lg bg-ink-800 p-3 transition hover:bg-ink-700'>→ Flange Weight Chart</a>
+        <a href='/flange-bolt-chart/' class='rounded-lg bg-ink-800 p-3 transition hover:bg-ink-700'>→ Flange Bolt Chart</a>
+        <a href='/asme-b16-5-flange-dimensions/' class='rounded-lg bg-ink-800 p-3 transition hover:bg-ink-700'>→ ASME B16.5 Dimensions</a>
+      </div>
+    </section>
+
+    <p class='mt-8 disclaimer rounded-lg p-4 text-xs leading-relaxed'>
+      <strong>Disclaimer:</strong> Shipping weights and volumes are planning estimates based on the ASME B16.5
+      reference dataset and the packaging factors documented on this page. They are not a substitute for a
+      packing list, mill certificate or forwarder chargeable-weight calculation. Verify critical shipments with
+      the manufacturer and freight provider.
+    </p>
+    <p class='mt-3 text-xs text-theme-muted'>Last updated: 2026-12-16.</p>
+  </div>
+</Base>
+
+<script>
+  import {
+    calculateShippingWeight,
+    SHIPPING_FLANGE_TYPE_INFO,
+  } from '../lib/flange-shipping-calculations';
+
+  const NPS_OPTIONS = ['1/2', '3/4', '1', '1-1/4', '1-1/2', '2', '2-1/2', '3', '4', '6', '8', '10', '12'];
+
+  function setText(id: string, text: string) {
+    const el = document.getElementById(id);
+    if (el) el.textContent = text;
+  }
+
+  function formatNumber(value: number, digits = 2) {
+    return value.toLocaleString('en-US', {
+      minimumFractionDigits: digits,
+      maximumFractionDigits: digits,
+    });
+  }
+
+  function clearOutputs() {
+    const ids = [
+      'out-single',
+      'out-single-lb',
+      'out-batch',
+      'out-batch-lb',
+      'out-volume',
+      'out-volume-ft3',
+      'out-shipping',
+      'out-shipping-lb',
+      'out-crated',
+      'out-air',
+      'out-sea',
+    ];
+    for (const id of ids) setText(id, '—');
+  }
+
+  function updateTypeNote() {
+    const typeSelect = document.getElementById('shipping-type') as HTMLSelectElement | null;
+    const note = document.getElementById('shipping-type-note');
+    if (!typeSelect || !note) return;
+    const info = SHIPPING_FLANGE_TYPE_INFO.find((t) => t.id === typeSelect.value);
+    note.textContent = info
+      ? `${info.note} Weight factor: ${info.weightFactor.toFixed(2)} × weld-neck reference.`
+      : '';
+  }
+
+  function populateNpsOptions(cls: number) {
+    const npsSelect = document.getElementById('shipping-nps') as HTMLSelectElement | null;
+    if (!npsSelect) return;
+    const current = npsSelect.value;
+    const options = NPS_OPTIONS.filter(
+      (nps) => calculateShippingWeight('WN', cls, nps, 1) !== null
+    );
+    npsSelect.innerHTML = '';
+    for (const nps of options) {
+      const option = document.createElement('option');
+      option.value = nps;
+      option.textContent = `NPS ${nps}`;
+      if (nps === current) option.selected = true;
+      npsSelect.appendChild(option);
+    }
+    if (options.length > 0 && !options.includes(current)) {
+      npsSelect.value = options[0];
+    }
+  }
+
+  function render() {
+    const typeSelect = document.getElementById('shipping-type') as HTMLSelectElement | null;
+    const classSelect = document.getElementById('shipping-class') as HTMLSelectElement | null;
+    const npsSelect = document.getElementById('shipping-nps') as HTMLSelectElement | null;
+    const qtyInput = document.getElementById('shipping-qty') as HTMLInputElement | null;
+    if (!typeSelect || !classSelect || !npsSelect || !qtyInput) return;
+
+    const qtyRaw = qtyInput.value.trim();
+    const qty = Number(qtyRaw);
+    const qtyValid = qtyRaw !== '' && Number.isFinite(qty) && Number.isInteger(qty) && qty > 0;
+
+    if (!qtyValid) {
+      clearOutputs();
+      setText('out-summary', 'Enter a whole number of flanges (1 or more).');
+      setText('out-note', '');
+      return;
+    }
+
+    const result = calculateShippingWeight(
+      typeSelect.value,
+      Number(classSelect.value),
+      npsSelect.value,
+      qty
+    );
+
+    if (!result) {
+      clearOutputs();
+      setText('out-summary', 'This flange combination is not in the ASME B16.5 dataset. Try another class or NPS.');
+      setText('out-note', '');
+      return;
+    }
+
+    setText('out-summary', `${result.typeName} (${result.type}) · ${result.classLabel} · NPS ${result.nps} · ${result.quantity} pcs`);
+    setText('out-single', `${formatNumber(result.unitWeightKg, 2)} kg`);
+    setText('out-single-lb', `${formatNumber(result.unitWeightLb, 2)} lb`);
+    setText('out-batch', `${formatNumber(result.batchWeightKg, 2)} kg`);
+    setText('out-batch-lb', `${formatNumber(result.batchWeightLb, 2)} lb`);
+    setText('out-volume', `${formatNumber(result.packedVolumeM3, 4)} m³`);
+    setText('out-volume-ft3', `${formatNumber(result.packedVolumeFt3, 2)} ft³`);
+    setText('out-shipping', `${formatNumber(result.shippingWeightKg, 2)} kg`);
+    setText('out-shipping-lb', `${formatNumber(result.shippingWeightLb, 2)} lb`);
+    setText('out-crated', `${formatNumber(result.cratedWeightKg, 2)} kg`);
+    setText('out-air', `${formatNumber(result.airVolumetricWeightKg, 2)} kg`);
+    setText('out-sea', `${formatNumber(result.seaVolumetricWeightKg, 2)} kg`);
+    setText(
+      'out-note',
+      result.classApproximate
+        ? 'This pressure-class row is flagged as approximate in the reference dataset. Confirm final weights with the mill certificate.'
+        : ''
+    );
+  }
+
+  const typeSelect = document.getElementById('shipping-type') as HTMLSelectElement | null;
+  const classSelect = document.getElementById('shipping-class') as HTMLSelectElement | null;
+  const npsSelect = document.getElementById('shipping-nps') as HTMLSelectElement | null;
+  const qtyInput = document.getElementById('shipping-qty') as HTMLInputElement | null;
+
+  typeSelect?.addEventListener('change', () => {
+    updateTypeNote();
+    render();
+  });
+  classSelect?.addEventListener('change', () => {
+    if (!classSelect) return;
+    populateNpsOptions(Number(classSelect.value));
+    render();
+  });
+  npsSelect?.addEventListener('change', render);
+  qtyInput?.addEventListener('input', render);
+
+  updateTypeNote();
+  render();
+</script>
