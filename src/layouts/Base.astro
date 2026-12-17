@@ -1,7 +1,5 @@
 ---
 import "../styles/global.css";
-import AnalyticsTags from "../components/AnalyticsTags.astro";
-import { isProductionBuild } from "../lib/site-analytics";
 
 interface Props {
   title: string;
@@ -32,7 +30,7 @@ const {
 } = Astro.props;
 
 const siteOrigin = "https://pvfcalculator.com";
-const productionBuild = isProductionBuild();
+const GA4_ID = "G-PKFFM8ZL3T";
 
 // Language switching
 const rawPath = Astro.url.pathname.replace(/\/?$/, "/");
@@ -221,8 +219,21 @@ const siteJsonLd = [
     <meta name="twitter:title" content={title} />
     <meta name="twitter:description" content={description} />
     <meta name="twitter:image" content={ogImage} />
-    <!-- Production-only analytics tags; the component renders no visible markup. -->
-    {productionBuild && <AnalyticsTags />}
+    <!-- GA4 (not loaded for known bots/crawlers) -->
+    <script is:inline define:vars={{ GA4_ID }}>
+      (function() {
+        var botRe = /bot|crawler|spider|scraper|headless|phantom|puppeteer|bytespider|gptbot|claudebot|perplexitybot|oai-searchbot|ccbot|facebookexternalhit|curl|wget|python-requests|lighthouse|pingdom|uptime/i;
+        if (botRe.test(navigator.userAgent)) return;
+        window.dataLayer = window.dataLayer || [];
+        window.gtag = function(){ window.dataLayer.push(arguments); };
+        window.gtag('js', new Date());
+        window.gtag('config', GA4_ID);
+        var s = document.createElement('script');
+        s.async = true;
+        s.src = 'https://www.googletagmanager.com/gtag/js?id=' + GA4_ID;
+        document.head.appendChild(s);
+      })();
+    </script>
     <!-- The site's own page_view measurement remains active on preview too. -->
     <script>
       import { trackPageView } from "../lib/analytics";
