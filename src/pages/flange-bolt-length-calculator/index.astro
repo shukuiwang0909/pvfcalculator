@@ -1,0 +1,494 @@
+---
+import Base from "../../layouts/Base.astro";
+import FaqJsonLd from "../../components/FaqJsonLd.astro";
+import { quickReferenceTable } from "../../lib/flange-bolt-length-calculations";
+import {
+  BOLT_FLANGE_TYPES,
+  FACING_TYPES,
+  GASKET_THICKNESS_MM,
+  STUD_LENGTH_RULES,
+} from "../../data/flange-bolt-lengths";
+
+const title = "Flange Bolt Length Calculator (ASME B16.5) | Stud Length & Quick Chart";
+const description =
+  "Free ASME B16.5 flange stud bolt length calculator. Enter class, NPS, flange type, RF/RTJ facing and gasket thickness to get bolt count, stud diameter and minimum stud length with nut allowance and 2-thread protrusion. Includes Class 150–2500 quick reference table.";
+const canonical = "https://pvfcalculator.com/flange-bolt-length-calculator/";
+
+const classes = [150, 300, 600, 900, 1500, 2500];
+const quickRows = quickReferenceTable("WN");
+const tableByClass = classes.map((cls) => ({
+  cls,
+  rows: quickRows.filter((r) => r.cls === cls),
+}));
+
+const npsMap = new Map<number, string>();
+for (const row of quickRows) {
+  if (!npsMap.has(row.nps)) npsMap.set(row.nps, row.npsLabel);
+}
+const allNps = [...npsMap.entries()]
+  .map(([nps, label]) => ({ nps, label }))
+  .sort((a, b) => a.nps - b.nps);
+
+const faqs = [
+  {
+    question: "How do I calculate flange stud bolt length?",
+    answer:
+      "Use L_raw = 2 × (flange thickness + RF face height when RF) + gasket thickness + 2 × heavy-hex nut height + 2 × 2 thread pitches of protrusion. Round the result up to the next 0.25 in standard stud length. This page applies that rule with ASME B16.5 flange thicknesses and ASME B18.2.2 heavy-hex nut heights.",
+  },
+  {
+    question: "What gasket thickness does the calculator use for RF and RTJ?",
+    answer:
+      "For raised-face (RF) joints the default gasket stack is 4.5 mm, the nominal ASME B16.20 spiral-wound gasket thickness. For ring-type joint (RTJ) the default effective stack is 12.7 mm (0.5 in) as a conservative metallic-ring reference. You can enter a measured or vendor-specific gasket thickness in the optional field to override the default.",
+  },
+  {
+    question: "Why are 2 threads of stud protrusion added at each end?",
+    answer:
+      "The calculator adds two thread pitches beyond each heavy-hex nut so the stud can fully engage the nut and show approximately two threads after tightening. This is a common ASME PCC-1 assembly convention; project specifications or contractor practice can require more or less. The page shows the exact protrusion allowance used.",
+  },
+  {
+    question: "Does flange type change the stud length?",
+    answer:
+      "Yes. Weld-neck (WN), blind (BL), slip-on (SO), socket-weld (SW) and threaded (THD) flanges have different ASME B16.5 thicknesses. The calculator reads the appropriate flange thickness for the selected type and class, then applies the same gasket, nut and protrusion allowances.",
+  },
+  {
+    question: "Are washers or tensioner allowances included?",
+    answer:
+      "No separate washer or hydraulic tensioner allowance is added. The calculation uses two flange thicknesses, the gasket stack, two heavy-hex nuts and 2-thread protrusion. If your specification requires hardened washers, add the total washer thickness to the calculated length and check the next standard length. For tensioner assemblies, follow the tensioner manufacturer's stud-length requirement.",
+  },
+  {
+    question: "Does Class 2500 cover NPS 1/2\"–24\"?",
+    answer:
+      "ASME B16.5 Class 2500 is limited to NPS 1/2\"–12\". Classes 150–1500 cover larger sizes up to 24\" (with some size gaps such as 3-1/2\" in Classes 900 and 1500). The quick reference tables list only valid B16.5 combinations for each class.",
+  },
+  {
+    question: "Can I use this for non-standard flanges or special gaskets?",
+    answer:
+      "The quick tables are for standard ASME B16.5 flanges with the stated default gasket stack. For non-standard flanges, special gaskets, hydraulic tensioners or washers, use the optional gasket thickness override and add any extra hardware allowance, then verify the final stud length against the flange and gasket manufacturer's data.",
+  },
+];
+
+const appJsonLd = {
+  "@context": "https://schema.org",
+  "@type": "WebApplication",
+  "name": "Flange Bolt Length Calculator (ASME B16.5)",
+  "url": canonical,
+  "applicationCategory": "EngineeringApplication",
+  "operatingSystem": "Any (web browser)",
+  "description": description,
+  "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
+  "provider": { "@type": "Organization", "name": "PVF Calculator", "url": "https://pvfcalculator.com/" },
+};
+
+const breadcrumbItems = [
+  { name: "Home", url: "/" },
+  { name: "Flange Bolt Length Calculator", url: "/flange-bolt-length-calculator/" },
+];
+---
+
+<Base title={title} description={description} canonical={canonical} jsonLd={[appJsonLd]} breadcrumbItems={breadcrumbItems} ctaHref="#tool">
+  <div class="mx-auto max-w-6xl px-4 py-8 sm:py-10">
+    <!-- Hero -->
+    <div class="mb-8">
+      <nav class="mb-3 text-xs text-theme-muted">
+        <a href="/" class="hover:text-theme-primary">Home</a>
+        <span class="mx-1">/</span>
+        <span class="text-theme-primary">Flange Bolt Length Calculator</span>
+      </nav>
+      <h1 class="text-3xl font-extrabold tracking-tight text-theme-primary sm:text-4xl">
+        Flange Bolt Length Calculator <span class="accent-text">(ASME B16.5)</span>
+      </h1>
+      <p class="mt-3 max-w-3xl text-theme-secondary">
+        Calculate minimum stud-bolt length from ASME B16.5 flange thicknesses, gasket stack and
+        heavy-hex nut heights. The result includes 2-thread protrusion at each end and is rounded
+        up to the next 0.25 in standard stud length. Covers Class 150–2500, NPS 1/2″–24″.
+      </p>
+    </div>
+
+    <!-- Tool -->
+    <section id="tool" class="card p-4 sm:p-6" aria-label="Flange bolt length calculator tool">
+      <div class="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+        <div>
+          <label for="cls" class="mb-1 block text-sm font-semibold text-theme-secondary">Pressure Class</label>
+          <select id="cls" class="field w-full rounded-lg px-3 py-2 text-sm">
+            {classes.map((c) => (
+              <option value={c} selected={c === 300}>Class {c}</option>
+            ))}
+          </select>
+        </div>
+        <div>
+          <label for="nps" class="mb-1 block text-sm font-semibold text-theme-secondary">Nominal Size (NPS)</label>
+          <select id="nps" class="field w-full rounded-lg px-3 py-2 text-sm">
+            {allNps.map((n) => (
+              <option value={n.nps} selected={n.nps === 2}>{n.label}</option>
+            ))}
+          </select>
+        </div>
+        <div>
+          <label for="flangeType" class="mb-1 block text-sm font-semibold text-theme-secondary">Flange Type</label>
+          <select id="flangeType" class="field w-full rounded-lg px-3 py-2 text-sm">
+            {BOLT_FLANGE_TYPES.map((t) => (
+              <option value={t.id} selected={t.id === "WN"}>{t.name}</option>
+            ))}
+          </select>
+        </div>
+        <div>
+          <label for="facing" class="mb-1 block text-sm font-semibold text-theme-secondary">Facing</label>
+          <select id="facing" class="field w-full rounded-lg px-3 py-2 text-sm">
+            {FACING_TYPES.map((f) => (
+              <option value={f.id} selected={f.id === "RF"}>{f.name}</option>
+            ))}
+          </select>
+        </div>
+        <div>
+          <label for="gasketThickness" class="mb-1 block text-sm font-semibold text-theme-secondary">
+            Gasket thickness (mm, optional)
+          </label>
+          <input
+            id="gasketThickness"
+            type="number"
+            min="0"
+            step="0.1"
+            placeholder={`Default ${GASKET_THICKNESS_MM.RF} mm`}
+            class="field w-full rounded-lg px-3 py-2 text-sm"
+          />
+          <p class="mt-1 text-xs text-theme-muted">
+            Blank uses ASME B16.20 nominal: RF 4.5 mm, RTJ 12.7 mm effective stack.
+          </p>
+        </div>
+      </div>
+
+      <!-- Results -->
+      <div class="mt-6 grid grid-cols-1 gap-4 lg:grid-cols-3">
+        <div class="result-panel rounded-xl p-5 lg:col-span-1">
+          <p class="text-xs font-medium uppercase tracking-wider text-theme-muted">Minimum Stud Length</p>
+          <p class="mt-2 text-4xl font-extrabold tabular-nums">
+            <span id="minLengthIn">–</span>
+            <span class="ml-1 text-xl font-semibold accent-text">in</span>
+          </p>
+          <p class="mt-1 text-sm text-theme-secondary">
+            <span id="minLengthMm">–</span> mm
+          </p>
+          <p class="mt-3 text-sm text-theme-secondary" id="resultLine">–</p>
+          <div class="mt-4 border-t border-theme pt-3 text-sm">
+            <div class="flex justify-between gap-3 py-1">
+              <span class="text-theme-muted">Stud diameter</span>
+              <span class="text-right font-semibold accent-text" id="studDia">–</span>
+            </div>
+            <div class="flex justify-between gap-3 py-1">
+              <span class="text-theme-muted">Bolt count</span>
+              <span class="font-semibold" id="boltCount">–</span>
+            </div>
+            <div class="flex justify-between gap-3 py-1">
+              <span class="text-theme-muted">Type / facing</span>
+              <span class="font-semibold" id="typeLine">–</span>
+            </div>
+          </div>
+          <p class="mt-3 rounded-lg disclaimer p-2.5 text-xs leading-relaxed hidden" id="invalidNote"></p>
+        </div>
+
+        <div class="card lg:col-span-2">
+          <p class="mb-2 text-xs font-semibold uppercase tracking-wider text-theme-muted">Length Build-Up</p>
+          <dl id="breakdown" class="text-sm"></dl>
+          <p class="mt-3 text-xs text-theme-muted">
+            Standard stud lengths are rounded up in 0.25 in increments. No washer or tensioner allowance is included.
+          </p>
+        </div>
+      </div>
+    </section>
+
+    <!-- Quick Reference Tables -->
+    <section id="quick-reference" class="mt-12" aria-label="Flange bolt length quick reference tables">
+      <div class="mx-auto max-w-4xl px-4 text-center">
+        <h2 class="text-2xl font-bold text-theme-primary">
+          Class 150–2500 Stud Length Quick Reference <span class="accent-text">(Weld Neck)</span>
+        </h2>
+        <p class="mt-3 text-sm leading-relaxed text-theme-secondary">
+          Minimum stud length for standard ASME B16.5 weld-neck flanges with the default gasket stack,
+          heavy-hex nuts and 2-thread protrusion. Values are rounded up to the next 0.25 in. Use the
+          calculator above for SO, SW, THD or BL flange types and custom gasket thickness.
+        </p>
+      </div>
+
+      <div class="mx-auto flex max-w-6xl flex-wrap justify-center gap-2 px-4 py-4">
+        {classes.map((c) => (
+          <a
+            href={`#class-${c}`}
+            class="rounded-full border border-theme px-4 py-1.5 text-sm font-medium text-theme-primary transition hover:bg-theme-secondary"
+          >
+            Class {c}
+          </a>
+        ))}
+      </div>
+
+      {tableByClass.map(({ cls, rows }) => (
+        <section id={`class-${cls}`} class="py-6">
+          <div class="mx-auto max-w-7xl px-4">
+            <div class="card card-accent overflow-hidden">
+              <div class="border-b border-theme p-5">
+                <h2 class="text-xl font-bold text-theme-primary">Class {cls} Weld Neck (WN) Quick Reference</h2>
+                <p class="mt-1 text-sm text-theme-secondary">
+                  {cls === 2500
+                    ? "ASME B16.5 Class 2500 covers NPS 1/2\"–12\"."
+                    : "Valid ASME B16.5 sizes shown for this class."}
+                  {" "}Minimum stud length uses default gasket stack, heavy-hex nuts and 2-thread protrusion, rounded up to 0.25 in.
+                </p>
+              </div>
+              <div class="overflow-x-auto">
+                <table class="w-full min-w-[920px] text-sm">
+                  <thead>
+                    <tr class="border-b border-theme bg-theme-secondary">
+                      <th class="px-3 py-3 text-left font-semibold text-theme-primary">NPS</th>
+                      <th class="px-3 py-3 text-center font-semibold text-theme-primary">Bolts</th>
+                      <th class="px-3 py-3 text-left font-semibold text-theme-primary">Stud dia</th>
+                      <th class="px-3 py-3 text-right font-semibold text-theme-primary">Flange t (mm)</th>
+                      <th class="px-3 py-3 text-right font-semibold text-theme-primary">RF height (mm)</th>
+                      <th class="px-3 py-3 text-right font-semibold text-theme-primary">Min RF length</th>
+                      <th class="px-3 py-3 text-right font-semibold text-theme-primary">Min RTJ length</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {rows.map((r, i) => (
+                      <tr class={`border-b border-theme/50 ${i % 2 === 0 ? "bg-theme/30" : ""} hover:bg-theme-secondary/50 transition-colors`}>
+                        <td class="px-3 py-2 font-mono font-semibold text-theme-primary">{r.npsLabel}</td>
+                        <td class="px-3 py-2 text-center text-theme-secondary">{r.boltCount}</td>
+                        <td class="px-3 py-2 font-mono font-semibold accent-text">{r.studDiaLabel}</td>
+                        <td class="px-3 py-2 text-right font-mono text-theme-secondary">{r.flangeThicknessMm.toFixed(1)}</td>
+                        <td class="px-3 py-2 text-right font-mono text-theme-secondary">{r.raisedFaceHeightMm.toFixed(1)}</td>
+                        <td class="px-3 py-2 text-right font-mono text-theme-secondary">
+                          {r.rfLengthIn.toFixed(2)}" <span class="text-xs">({r.rfLengthMm.toFixed(1)} mm)</span>
+                        </td>
+                        <td class="px-3 py-2 text-right font-mono text-theme-secondary">
+                          {r.rtjLengthIn.toFixed(2)}" <span class="text-xs">({r.rtjLengthMm.toFixed(1)} mm)</span>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        </section>
+      ))}
+    </section>
+
+    <!-- Methodology -->
+    <section class="mt-12" aria-label="Calculation methodology">
+      <h2 class="mb-3 text-xl font-bold text-theme-primary">
+        Calculation basis <span class="accent-text">(ASME B16.5 + stud protrusion)</span>
+      </h2>
+      <div class="grid grid-cols-1 gap-6 lg:grid-cols-2">
+        <div class="card">
+          <p class="font-semibold text-theme-primary">Formula used</p>
+          <div class="mono-block mt-3 rounded-lg p-4 font-mono text-sm leading-relaxed">
+            L_raw = 2 × (t_flange + h_RF) + t_gasket + 2 × h_nut + 2 × (2 × thread_pitch)<br />
+            L_min = round up L_raw to the next 0.25 in<br />
+            <span class="text-theme-muted">// h_RF = 0 for RTJ; RF adds the raised-face height</span>
+          </div>
+          <p class="mt-3 text-sm leading-relaxed text-theme-secondary">{STUD_LENGTH_RULES.basis}</p>
+        </div>
+        <div class="card text-sm leading-relaxed text-theme-secondary">
+          <p class="font-semibold text-theme-primary">Inputs and allowances</p>
+          <ul class="mt-3 list-disc space-y-1.5 pl-5">
+            <li><strong class="text-theme-primary">Flange thickness:</strong> ASME B16.5 WN, SO/SW/THD and BL thicknesses for the selected class and NPS.</li>
+            <li><strong class="text-theme-primary">Raised face:</strong> RF adds the B16.5 raised-face height; RTJ uses the groove and no raised-face height.</li>
+            <li><strong class="text-theme-primary">Gasket stack:</strong> default 4.5 mm RF (ASME B16.20 spiral-wound nominal) or 12.7 mm RTJ effective ring reference. Override in the form when your gasket differs.</li>
+            <li><strong class="text-theme-primary">Nuts:</strong> ASME B18.2.2 heavy-hex nut heights; two nuts per stud.</li>
+            <li><strong class="text-theme-primary">Protrusion:</strong> 2 thread pitches beyond each nut (2 threads per end), a common ASME PCC-1 / project assembly convention.</li>
+            <li><strong class="text-theme-primary">Washers and special hardware:</strong> not included; add any required washer or tensioner allowance separately.</li>
+          </ul>
+        </div>
+      </div>
+    </section>
+
+    <!-- FAQ -->
+    <section class="mt-12" aria-label="Frequently asked questions">
+      <h2 class="mb-4 text-xl font-bold text-theme-primary">Frequently Asked Questions</h2>
+      <div class="space-y-3">
+        {faqs.map((f) => (
+          <details class="group card open:shadow-md">
+            <summary class="cursor-pointer list-none px-5 py-3.5 text-sm font-semibold text-theme-secondary marker:hidden group-open:accent-text">
+              {f.question}
+              <span class="float-right text-theme-muted transition group-open:rotate-45 group-open:accent-text">+</span>
+            </summary>
+            <p class="px-5 pb-4 text-sm leading-relaxed text-theme-secondary">{f.answer}</p>
+          </details>
+        ))}
+      </div>
+    </section>
+
+    <!-- Related tools -->
+    <section class="mt-12 rounded-xl border border-theme bg-ink-900 p-6 text-theme-primary" aria-label="Related tools">
+      <h2 class="mb-3 text-lg font-bold">Related Engineering Tools</h2>
+      <div class="grid grid-cols-1 gap-3 text-sm sm:grid-cols-2 lg:grid-cols-4">
+        <a href="/flange-bolt-chart/" class="rounded-lg bg-ink-800 p-3 transition hover:bg-ink-700">→ Flange Bolt Size Chart</a>
+        <a href="/flange-weight-calculator/" class="rounded-lg bg-ink-800 p-3 transition hover:bg-ink-700">→ Flange Weight Calculator</a>
+        <a href="/flange-weight-chart/" class="rounded-lg bg-ink-800 p-3 transition hover:bg-ink-700">→ Flange Weight Chart</a>
+        <a href="/flange-bolt-torque-calculator/" class="rounded-lg bg-ink-800 p-3 transition hover:bg-ink-700">→ Flange Bolt Torque Calculator</a>
+        <a href="/asme-b16-5-flange-dimensions/" class="rounded-lg bg-ink-800 p-3 transition hover:bg-ink-700">→ ASME B16.5 Flange Dimensions</a>
+        <a href="/pipe-schedule-chart/" class="rounded-lg bg-ink-800 p-3 transition hover:bg-ink-700">→ Pipe Schedule Chart</a>
+        <a href="/cangzhou-flange-manufacturers/" class="rounded-lg bg-ink-800 p-3 transition hover:bg-ink-700">→ Cangzhou Flange Manufacturers</a>
+        <a href="/request-a-quote/" class="rounded-lg accent-bg p-3 font-semibold text-ink-950 transition hover:opacity-90">→ Request a Quote</a>
+      </div>
+    </section>
+
+    <!-- Disclaimer -->
+    <p class="disclaimer mt-8 rounded-lg p-4 text-xs leading-relaxed">
+      <strong>Disclaimer:</strong> Stud lengths are engineering estimates based on ASME B16.5
+      dimensional data and the allowances shown on this page. Verify critical joints against the
+      flange, gasket and bolting manufacturer data and the project specification before procurement
+      or installation. pvfcalculator.com is not liable for assembly failures, leaks or damages
+      resulting from use of these values.
+    </p>
+  </div>
+</Base>
+
+<FaqJsonLd items={faqs} />
+
+<script>
+  import {
+    calculateFlangeBoltLength,
+    type BoltFlangeType,
+    type FacingType,
+  } from "../../lib/flange-bolt-length-calculations";
+  import {
+    GASKET_THICKNESS_MM,
+    getQuickReferenceTable,
+  } from "../../data/flange-bolt-lengths";
+
+  const $ = (id: string) => document.getElementById(id) as HTMLElement;
+
+  const state: {
+    cls: number;
+    nps: number;
+    flangeType: BoltFlangeType;
+    facing: FacingType;
+    gasketThicknessMm: number | undefined;
+  } = {
+    cls: 300,
+    nps: 2,
+    flangeType: "WN",
+    facing: "RF",
+    gasketThicknessMm: undefined,
+  };
+
+  const fmt = (v: number, d = 1) =>
+    v.toLocaleString("en-US", { minimumFractionDigits: d, maximumFractionDigits: d });
+
+  function populateNps() {
+    const sel = $("nps") as HTMLSelectElement;
+    const rows = getQuickReferenceTable(state.flangeType).filter((r) => r.cls === state.cls);
+    sel.innerHTML = "";
+
+    if (rows.length === 0) {
+      const opt = document.createElement("option");
+      opt.value = String(state.nps);
+      opt.textContent = `${state.nps}"`;
+      sel.appendChild(opt);
+      return;
+    }
+
+    for (const r of rows) {
+      const opt = document.createElement("option");
+      opt.value = String(r.nps);
+      opt.textContent = r.npsLabel;
+      if (r.nps === state.nps) opt.selected = true;
+      sel.appendChild(opt);
+    }
+
+    if (!rows.some((r) => r.nps === state.nps)) {
+      state.nps = rows[0].nps;
+    }
+    sel.value = String(state.nps);
+  }
+
+  function updateGasketPlaceholder() {
+    const inp = $("gasketThickness") as HTMLInputElement;
+    inp.placeholder = `Default ${GASKET_THICKNESS_MM[state.facing]} mm`;
+  }
+
+  function render() {
+    const invalidNote = $("invalidNote");
+    const r = calculateFlangeBoltLength({
+      cls: state.cls,
+      nps: state.nps,
+      flangeType: state.flangeType,
+      facing: state.facing,
+      gasketThicknessMm: state.gasketThicknessMm,
+    });
+
+    if (!r.valid) {
+      $("minLengthIn").textContent = "–";
+      $("minLengthMm").textContent = "–";
+      $("resultLine").textContent = "No result — check inputs.";
+      $("studDia").textContent = "–";
+      $("boltCount").textContent = "–";
+      $("typeLine").textContent = "–";
+      $("breakdown").innerHTML = "";
+      invalidNote.classList.remove("hidden");
+      invalidNote.textContent = r.reason ?? "Invalid input.";
+      return;
+    }
+
+    invalidNote.classList.add("hidden");
+    $("minLengthIn").textContent = fmt(r.minLengthIn, 2);
+    $("minLengthMm").textContent = fmt(r.minLengthMm, 1);
+    $("resultLine").textContent = `${r.npsLabel} Class ${r.cls} ${r.flangeType} / ${r.facing} — ${r.boltCount} × ${r.studLabel} studs`;
+    $("studDia").textContent = `${r.studLabel} (${fmt(r.studDiaMm, 1)} mm)`;
+    $("boltCount").textContent = String(r.boltCount);
+    $("typeLine").textContent = `${r.flangeType} / ${r.facing}`;
+
+    const rows: [string, string][] = [
+      ["Flange thickness (each)", `${fmt(r.flangeThicknessMm, 1)} mm`],
+      ["Raised face height (each)", `${fmt(r.raisedFaceHeightMm, 1)} mm`],
+      ["Effective flange thickness (each)", `${fmt(r.effectiveFlangeThicknessMm, 1)} mm`],
+      ["2 × flange stack", `${fmt(r.flangeStackMm, 1)} mm`],
+      ["Gasket stack", `${fmt(r.gasketThicknessMm, 1)} mm`],
+      ["Heavy-hex nut height (each)", `${r.nutHeightIn.toFixed(4)}" (${fmt(r.nutHeightMm, 1)} mm)`],
+      ["2 × nut stack", `${fmt(r.nutStackMm, 1)} mm`],
+      ["Thread pitch", `${fmt(r.threadPitchMm, 2)} mm (${r.tpi} TPI)`],
+      [`Protrusion (2 ends × ${r.protrusionThreads} threads)`, `${fmt(r.protrusionMm, 1)} mm`],
+      ["Raw calculated length", `${r.rawLengthIn.toFixed(3)}" (${fmt(r.rawLengthMm, 1)} mm)`],
+      ["Rounded up to 0.25 in", `${r.minLengthIn.toFixed(2)}" (${fmt(r.minLengthMm, 1)} mm)`],
+    ];
+
+    $("breakdown").innerHTML = rows
+      .map(
+        ([k, v]) =>
+          `<div class="flex justify-between gap-4 border-b border-theme/60 py-1.5"><dt class="text-theme-muted">${k}</dt><dd class="text-right font-semibold text-theme-secondary">${v}</dd></div>`
+      )
+      .join("");
+  }
+
+  $("cls").addEventListener("change", (e) => {
+    state.cls = Number((e.target as HTMLSelectElement).value);
+    populateNps();
+    render();
+  });
+
+  $("nps").addEventListener("change", (e) => {
+    state.nps = Number((e.target as HTMLSelectElement).value);
+    render();
+  });
+
+  $("flangeType").addEventListener("change", (e) => {
+    state.flangeType = (e.target as HTMLSelectElement).value as BoltFlangeType;
+    populateNps();
+    render();
+  });
+
+  $("facing").addEventListener("change", (e) => {
+    state.facing = (e.target as HTMLSelectElement).value as FacingType;
+    updateGasketPlaceholder();
+    render();
+  });
+
+  $("gasketThickness").addEventListener("input", (e) => {
+    const raw = (e.target as HTMLInputElement).value.trim();
+    state.gasketThicknessMm = raw === "" ? undefined : Number(raw);
+    render();
+  });
+
+  updateGasketPlaceholder();
+  populateNps();
+  render();
+</script>
