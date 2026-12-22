@@ -1,18 +1,13 @@
 /**
- * Site analytics configuration.
+ * Site analytics helpers.
  *
- * Production analytics tags are stored in the site's D1 `site_settings` row
- * under key `analyticsTags` (migrations/0005_site_analytics_tags_prod.sql) and
- * served by the site's own settings API:
- *
- *   GET /api/_site/settings         -> { analyticsTags: { ... } }
- *   GET /api/_site/analytics-config -> { analyticsTags: { ... }, enabled: { ... } }
- *
- * The stored object is still fetched at runtime and tags only load on a
- * production build (NEXT_PUBLIC_BUILD_ENV=production), but these ids are
- * public (not secrets): `DEFAULT_ANALYTICS_TAGS` holds the production tags
- * recorded for this site so a D1 `storage_error` never leaves the page
- * without Plausible and Clarity. Stored values always win over the defaults.
+ * Production analytics <script> tags (Plausible, GA4/gtag, Clarity and
+ * Cloudflare) are rendered server-side by src/components/AnalyticsTags.astro.
+ * This client module no longer mounts or lazy-loads vendor tags and contains no
+ * user-agent or bot gating. The configuration helpers below are kept for
+ * compatibility with existing callers; the event-reporting helpers at the end
+ * are the client-side API and call window.plausible / window.gtag /
+ * window.clarity only when those globals exist.
  */
 
 declare global {
@@ -268,3 +263,154 @@ export async function loadSiteAnalyticsTags(): Promise<SiteAnalyticsTags> {
   }
   return mergeAnalyticsTags(stored, DEFAULT_ANALYTICS_TAGS);
 }
+
+/* -------------------------------------------------------------------------- */
+/* Event reporting                                                            */
+/* -------------------------------------------------------------------------- */
+
+export type AnalyticsEventProperties = Record<string, unknown>;
+export type AnalyticsPropertyValue = string | number | boolean;
+
+type PlausibleFunction = ((
+  eventName: string,
+  options?: { props?: Record<string, AnalyticsPropertyValue> },
+) => void) & { q?: unknown[] };
+
+type GtagFunction = (...args: unknown[]) => void;
+type ClarityFunction = (...args: unknown[]) => void;
+
+interface AnalyticsGlobalScope {
+  plausible?: PlausibleFunction;
+  gtag?: GtagFunction;
+  clarity?: ClarityFunction;
+  window?: AnalyticsGlobalScope;
+}
+
+function analyticsScope(): AnalyticsGlobalScope {
+  const root = globalThis as unknown as AnalyticsGlobalScope;
+  return root.window ?? root;
+}
+
+function normalizeEventName(eventName: unknown): string {
+  if (typeof eventName !== "string") return "";
+  return eventName.trim();
+}
+
+function normalizePropertyValue(value: unknown): AnalyticsPropertyValue | null {
+  if (value === null || value === undefined) return null;
+  if (typeof value === "string" || typeof value === "number" || typeof value === "boolean") return value;
+  if (typeof value === "object") {
+    try {
+      const serialized = JSON.stringify(value);
+      return typeof serialized === "string" ? serialized : null;
+    } catch {
+      return null;
+    }
+  }
+  return String(value);
+}
+
+function toVendorProperties(
+  properties?: AnalyticsEventProperties,
+): Record<string, AnalyticsPropertyValue> | undefined {
+  if (!properties || typeof properties !== "object" || Array.isArray(properties)) return undefined;
+  const output: Record<string, AnalyticsPropertyValue> = {};
+  for (const [key, rawValue] of Object.entries(properties)) {
+    const name = normalizeEventName(key);
+    if (!name) continue;
+    const value = normalizePropertyValue(rawValue);
+    if (value === null) continue;
+    output[name] = value;
+  }
+  return Object.keys(output).length > 0 ? output : undefined;
+}
+
+/** Reports an event to Plausible when `window.plausible` is available. */
+export function trackPlausibleEvent(eventName: string, properties?: AnalyticsEventProperties): void {
+  const name = normalizeEventName(eventName);
+  if (!name) return;
+  const scope = analyticsScope();
+  const plausible = scope.plausible;
+  if (typeof plausible !== "function") return;
+  try {
+    const props = toVendorProperties(properties);
+    if (props) plausible.call(scope, name, { props });
+    else plausible.call(scope, name);
+  } catch {
+    // Analytics must never break page behaviour.
+  }
+}
+
+/** Reports an event through GA4 when `window.gtag` is available. */
+export function trackGA4Event(eventName: string, parameters?: AnalyticsEventProperties): void {
+  const name = normalizeEventName(eventName);
+  if (!name) return;
+  const scope = analyticsScope();
+  const gtag = scope.gtag;
+  if (typeof gtag !== "function") return;
+  try {
+    const params = toVendorProperties(parameters);
+    if (params) gtag.call(scope, "event", name, params);
+    else gtag.call(scope, "event", name);
+  } catch {
+    // Analytics must never break page behaviour.
+  }
+}
+
+/** Sets a custom tag/session property through Microsoft Clarity. */
+export function setClarityTag(key: string, value: unknown): void {
+  const name = normalizeEventName(key);
+  if (!name) return;
+  const scope = analyticsScope();
+  const clarity = scope.clarity;
+  if (typeof clarity !== "function") return;
+  const normalized = normalizePropertyValue(value);
+  if (normalized === null) return;
+  try {
+    clarity.call(scope, "set", name, normalized);
+  } catch {
+    // Analytics must never break page behaviour.
+  }
+}
+
+/** Reports an event through Microsoft Clarity, attaching properties via `set`. */
+export function trackClarityEvent(eventName: string, properties?: AnalyticsEventProperties): void {
+  const name = normalizeEventName(eventName);
+  if (!name) return;
+  const scope = analyticsScope();
+  const clarity = scope.clarity;
+  if (typeof clarity !== "function") return;
+  try {
+    const props = toVendorProperties(properties);
+    if (props) {
+      for (const [key, value] of Object.entries(props)) {
+        clarity.call(scope, "set", key, value);
+      }
+    }
+    clarity.call(scope, "event", name);
+  } catch {
+    // Analytics must never break page behaviour.
+  }
+}
+
+/**
+ * Reports one event to every configured vendor. Each vendor call is guarded so
+ * missing globals (preview builds, blocked scripts, disabled tags) are no-ops.
+ */
+export function trackEvent(eventName: string, properties?: AnalyticsEventProperties): void {
+  const name = normalizeEventName(eventName);
+  if (!name) return;
+  trackPlausibleEvent(name, properties);
+  trackGA4Event(name, properties);
+  trackClarityEvent(name, properties);
+}
+
+export const trackPlausible = trackPlausibleEvent;
+export const trackGA4 = trackGA4Event;
+export const trackClarity = trackClarityEvent;
+export const trackClaritySet = setClarityTag;
+export const trackAnalyticsEvent = trackEvent;
+export const reportAnalyticsEvent = trackEvent;
+export const reportEvent = trackEvent;
+export const sendAnalyticsEvent = trackEvent;
+export const sendEvent = trackEvent;
