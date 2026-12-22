@@ -11,6 +11,7 @@ import {
   SPIRAL_WOUND_STYLES,
 } from '../../data/gasket-dimensions';
 import { computeGasketWeight, toWeightUnit } from '../../lib/gasket-weight-calculations';
+import { CLASS_DATA, CLASS_LIST } from '../../data/flange-dimensions';
 
 const title = "Gasket Dimensions & Weight Calculator (ASME B16.20 / B16.21)";
 const description = "Free ASME B16.20 and B16.21 gasket weight calculator: spiral wound (CG/CGI/CGO/CGI-O), RX/BX ring joint and non-metallic sheet gaskets. Get winding ID/OD, ring dimensions and single-piece or batch weight in kg or lb.";
@@ -455,6 +456,39 @@ const breadcrumbItems = [
       </div>
     </section>
 
+    <!-- Searchable gasket and blind flange size lookup -->
+    <section id='size-lookup' class='mt-10 card p-4 sm:p-6' aria-label='Gasket and blind flange size lookup'>
+      <h2 class='text-xl font-bold text-theme-primary'>Gasket &amp; blind flange size lookup</h2>
+      <p class='mt-1 max-w-3xl text-sm text-theme-secondary'>
+        View gasket cut dimensions or ASME B16.5 blind flange dimensions separately. Enter a pressure
+        class and NPS; unsupported combinations are reported as unavailable rather than estimated.
+      </p>
+      <div class='mt-4 grid grid-cols-1 gap-4 sm:grid-cols-4'>
+        <div>
+          <label for='lookup-kind' class='mb-1 block text-sm font-semibold text-theme-secondary'>Result type</label>
+          <select id='lookup-kind' class='field w-full rounded-lg px-3 py-2 text-sm'>
+            <option value='gasket'>Gasket dimensions</option>
+            <option value='blind'>Blind flange dimensions</option>
+          </select>
+        </div>
+        <div>
+          <label for='lookup-class' class='mb-1 block text-sm font-semibold text-theme-secondary'>Pressure class</label>
+          <select id='lookup-class' class='field w-full rounded-lg px-3 py-2 text-sm'>
+            {CLASS_LIST.map((cls) => <option value={String(cls)} selected={cls === 150}>Class {cls}</option>)}
+          </select>
+        </div>
+        <div>
+          <label for='lookup-nps' class='mb-1 block text-sm font-semibold text-theme-secondary'>Nominal size (NPS, inches)</label>
+          <input id='lookup-nps' type='text' value='2' placeholder='e.g. 2, 1-1/2, 3/4' class='field w-full rounded-lg px-3 py-2 text-sm' />
+        </div>
+        <div class='flex items-end'>
+          <button id='lookup-submit' type='button' class='accent-bg w-full rounded-lg px-4 py-2 text-sm font-semibold text-ink-950'>Find dimensions</button>
+        </div>
+      </div>
+      <p class='mt-2 text-xs text-theme-muted'>All linear dimensions are in mm. Supported gasket families: spiral wound (B16.20), non-metallic FF/RF (B16.21), and listed RX/BX ring joints. Blind flanges: ASME B16.5.</p>
+      <div id='lookup-output' class='mt-4' aria-live='polite'></div>
+    </section>
+
     <!-- Spiral wound chart -->
     <section class='mt-10' aria-label='ASME B16.20 spiral wound gasket dimensions and weights'>
       <h2 class='mb-1 text-xl font-bold text-theme-primary'>ASME B16.20 spiral wound gasket dimensions (mm)</h2>
@@ -671,9 +705,12 @@ const breadcrumbItems = [
     GASKET_MATERIALS,
     NON_METALLIC_CLASSES,
     NON_METALLIC_ROWS,
+    RING_JOINT_ROWS,
     SPIRAL_WOUND_CLASSES,
     SPIRAL_WOUND_ROWS,
   } from '../../data/gasket-dimensions';
+  import { CLASS_DATA, CLASS_LIST, NPS_LIST } from '../../data/flange-dimensions';
+  import { normalizeNps, parsePressureClass } from '../../lib/gasket-weight-calculations';
   import {
     computeGasketWeight,
     toWeightUnit,
@@ -1031,6 +1068,78 @@ const breadcrumbItems = [
     setUnitButtons();
     render();
   });
+
+  type LookupCell = { label: string; value: string };
+
+  function escapeHtml(value: string): string {
+    return value.replace(/[&<>"']/g, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char] ?? char);
+  }
+
+  function renderLookup(): void {
+    const output = byId('lookup-output');
+    const kindSelect = selectEl('lookup-kind');
+    const classSelect = selectEl('lookup-class');
+    const npsInput = inputEl('lookup-nps');
+    if (!output || !kindSelect || !classSelect || !npsInput) return;
+    const kind = kindSelect.value;
+    const cls = parsePressureClass(classSelect.value);
+    const nps = normalizeNps(npsInput.value);
+    const npsInfo = nps === null ? undefined : NPS_LIST.find((item) => item.nps === nps);
+    const dims = cls === null ? undefined : CLASS_DATA[cls];
+    const index = npsInfo ? NPS_LIST.findIndex((item) => item.nps === npsInfo.nps) : -1;
+    const context = `Class ${cls ?? classSelect.value}, NPS ${npsInfo?.label ?? npsInput.value} · units: mm`;
+    const unavailable = (reason: string) => {
+      output.innerHTML = `<div class='disclaimer rounded-lg px-4 py-3 text-sm' role='status'><strong>Dimensions unavailable.</strong> ${escapeHtml(context)} — ${escapeHtml(reason)} No value is estimated.</div>`;
+    };
+    if (cls === null || nps === null || !npsInfo || !dims || !dims.validNps.includes(nps) || index < 0) {
+      unavailable('This pressure class and nominal size combination is not supported by the tabulated data.');
+      return;
+    }
+
+    const tables: Array<{ title: string; cells: LookupCell[] }> = [];
+    if (kind === 'blind') {
+      const bolt = dims.bolts[index];
+      tables.push({
+        title: `ASME B16.5 blind flange — ${context}`,
+        cells: [
+          { label: 'Pressure class', value: `Class ${cls}` },
+          { label: 'Nominal size', value: `NPS ${npsInfo.label}` },
+          { label: 'Flange outside diameter (mm)', value: fmt(dims.od[index], 1) },
+          { label: 'Blind thickness t (mm)', value: fmt(dims.tBl[index], 1) },
+          { label: 'Raised face diameter (mm)', value: fmt(dims.rfDia[index], 1) },
+          { label: 'Bolt circle diameter (mm)', value: fmt(dims.bcd[index], 1) },
+          { label: 'Bolts (count × hole dia., mm)', value: bolt },
+        ],
+      });
+    } else {
+      const sw = SPIRAL_WOUND_ROWS.find((row) => row.pressureClass === cls && row.nps === nps);
+      if (sw) tables.push({ title: `Spiral wound, ASME B16.20 — ${context}`, cells: [
+        { label: 'Pressure class', value: `Class ${cls}` }, { label: 'Nominal size', value: `NPS ${sw.npsLabel}` },
+        { label: 'Winding ID (mm)', value: fmt(sw.windingId, 1) }, { label: 'Winding OD (mm)', value: fmt(sw.windingOd, 1) },
+        { label: 'Inner ring ID (mm)', value: fmt(sw.innerRingId, 1) }, { label: 'Centering ring OD (mm)', value: fmt(sw.outerRingOd, 1) },
+      ] });
+      for (const style of ['FF', 'RF']) {
+        const nm = NON_METALLIC_ROWS.find((row) => row.style === style && row.pressureClass === cls && row.nps === nps);
+        if (nm) tables.push({ title: `Non-metallic ${style}, ASME B16.21 — ${context}`, cells: [
+          { label: 'Pressure class', value: `Class ${cls}` }, { label: 'Nominal size', value: `NPS ${nm.npsLabel}` },
+          { label: 'ID (mm)', value: fmt(nm.innerDiameter, 1) }, { label: 'OD (mm)', value: fmt(nm.outerDiameter, 1) },
+          { label: 'Default thickness (mm)', value: fmt(nm.thickness, 1) },
+        ] });
+      }
+      if (tables.length === 0) {
+        unavailable('No listed spiral wound or non-metallic gasket row covers this class and NPS. Ring joint gaskets are indexed by ring number (RX/BX), not pressure class and NPS, so they are not inferred here.');
+        return;
+      }
+    }
+    output.innerHTML = tables.map((table) => `<div class='mb-4 overflow-hidden rounded-xl border border-theme'><h3 class='bg-theme-tertiary px-4 py-2 text-sm font-bold text-theme-primary'>${escapeHtml(table.title)}</h3><dl class='grid grid-cols-1 divide-y divide-theme sm:grid-cols-2'>${table.cells.map((cell) => `<div class='flex justify-between gap-4 px-4 py-2 text-sm'><dt class='text-theme-muted'>${escapeHtml(cell.label)}</dt><dd class='font-mono font-semibold text-theme-primary'>${escapeHtml(cell.value)}</dd></div>`).join('')}</dl></div>`).join('');
+  }
+
+  byId('lookup-submit')?.addEventListener('click', renderLookup);
+  selectEl('lookup-kind')?.addEventListener('change', renderLookup);
+  selectEl('lookup-class')?.addEventListener('change', renderLookup);
+  inputEl('lookup-nps')?.addEventListener('input', renderLookup);
+  RING_JOINT_ROWS.length; // Retain the imported reference table in the client bundle for documented scope.
+  renderLookup();
 
   setUnitButtons();
   render();
