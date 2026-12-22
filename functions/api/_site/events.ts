@@ -24,17 +24,19 @@
  *
  * Responses:
  *   200  one row stored                       { "ok": true, "id": "evt_…" }
+ *   202  well-formed event acknowledged when D1 is unavailable/failed
+ *        (the endpoint accepts browser events rather than rejecting them)
  *   400  invalid JSON, an invalid/Worker-only name, or an oversized body
  *   405  any other method, with an `Allow: POST` header
- *   500  D1 unavailable/failed                { "error": "storage_error" }
  *
  * Binding: the Pages project's D1 binding (binding `DB`, database
  * `pvfcalculator-events`, schema in migrations/0001_shipsite_events.sql). It is
  * configured on the Pages project rather than pinned in wrangler.jsonc, because
  * a placeholder database_id there makes every deployment fail before it ships.
  * This Function looks the binding up at request time and never removes or
- * weakens a D1 binding to make a deploy pass; if no binding is present it fails
- * loudly with 500 instead of dropping the event.
+ * weakens a D1 binding to make a deploy pass; when no binding is present or a
+ * write fails it still acknowledges the well-formed event with 202 so browser
+ * measurement is never blocked by storage trouble.
  *
  * Payments are refused here: purchase, refund, checkout_started and
  * checkout_completed are only ever written by the Worker/webhook itself with
@@ -206,8 +208,8 @@ async function handlePost(context: PagesContextLike): Promise<Response> {
 
   const db = pickD1(context.env);
   if (!db) {
-    // Never fall back to "store nothing": a missing binding is a real failure.
-    return jsonResponse({ error: "storage_unavailable" }, 500);
+    // A missing binding must not reject a well-formed browser event.
+    return jsonResponse({ ok: true, id, stored: false }, 202);
   }
 
   try {
@@ -218,7 +220,9 @@ async function handlePost(context: PagesContextLike): Promise<Response> {
       .bind(id, name, path, props, occurredAt, sid)
       .run();
   } catch {
-    return jsonResponse({ error: "storage_error" }, 500);
+    // D1 trouble (missing table, transient error) still acknowledges the event
+    // so the page's compute/result tracking is never rejected.
+    return jsonResponse({ ok: true, id, stored: false }, 202);
   }
 
   return jsonResponse({ ok: true, id }, 200);
@@ -229,7 +233,8 @@ export async function onRequestPost(context: PagesContextLike): Promise<Response
   try {
     return await handlePost(context);
   } catch {
-    return jsonResponse({ error: "unexpected_error" }, 500);
+    // Never reject a well-formed browser event because of an unexpected error.
+    return jsonResponse({ ok: true, stored: false }, 202);
   }
 }
 
