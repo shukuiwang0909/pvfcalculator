@@ -41,93 +41,39 @@ const breadcrumbItems = [
           <input type="text" name="_gotcha" style="display:none" tabindex="-1" autocomplete="off" />
           <input type="hidden" name="language" value="zh" />
 
-          <!-- Contact Info -->
+          <!-- 称呼（选填） -->
           <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
-              <label for="name" class="block text-sm font-semibold text-theme-primary mb-2">姓名 *</label>
-              <input type="text" id="name" name="name" required
+              <label for="name" class="block text-sm font-semibold text-theme-primary mb-2">姓名 <span class="text-theme-muted font-normal">（选填）</span></label>
+              <input type="text" id="name" name="name"
                 class="w-full rounded-lg border border-theme bg-theme px-4 py-3 text-theme-primary focus:outline-none focus:ring-2 focus:ring-amber-500"
                 placeholder="张工" />
             </div>
             <div>
-              <label for="company" class="block text-sm font-semibold text-theme-primary mb-2">公司名称</label>
+              <label for="company" class="block text-sm font-semibold text-theme-primary mb-2">公司名称 <span class="text-theme-muted font-normal">（选填）</span></label>
               <input type="text" id="company" name="company"
                 class="w-full rounded-lg border border-theme bg-theme px-4 py-3 text-theme-primary focus:outline-none focus:ring-2 focus:ring-amber-500"
                 placeholder="××工程有限公司" />
             </div>
           </div>
 
-          <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <div>
-              <label for="email" class="block text-sm font-semibold text-theme-primary mb-2">邮箱 *</label>
-              <input type="email" id="email" name="email" required
-                class="w-full rounded-lg border border-theme bg-theme px-4 py-3 text-theme-primary focus:outline-none focus:ring-2 focus:ring-amber-500"
-                placeholder="zhangsan@company.com" />
-            </div>
-            <div>
-              <label for="phone" class="block text-sm font-semibold text-theme-primary mb-2">电话 / WhatsApp</label>
-              <input type="tel" id="phone" name="phone"
-                class="w-full rounded-lg border border-theme bg-theme px-4 py-3 text-theme-primary focus:outline-none focus:ring-2 focus:ring-amber-500"
-                placeholder="+86 138 xxxx xxxx" />
-            </div>
+          <!-- 邮箱（必填） -->
+          <div>
+            <label for="email" class="block text-sm font-semibold text-theme-primary mb-2">邮箱 *</label>
+            <input type="email" id="email" name="email" required
+              class="w-full rounded-lg border border-theme bg-theme px-4 py-3 text-theme-primary focus:outline-none focus:ring-2 focus:ring-amber-500"
+              placeholder="zhangsan@company.com" />
           </div>
 
-          <!-- Product Type -->
+          <!-- 需求描述（必填） -->
           <div>
-            <label for="productType" class="block text-sm font-semibold text-theme-primary mb-2">产品类型 *</label>
-            <select id="productType" name="productType" required
-              class="w-full rounded-lg border border-theme bg-theme px-4 py-3 text-theme-primary focus:outline-none focus:ring-2 focus:ring-amber-500">
-              <option value="">请选择…</option>
-              <option>ASME B16.5 法兰</option>
-              <option>ASME B16.9 对焊弯头</option>
-              <option>ASME B16.9 对焊三通</option>
-              <option>ASME B16.9 对焊异径管</option>
-              <option>ASME B36.10M 无缝管 / 焊管</option>
-              <option>阀门（球阀 / 闸阀 / 截止阀 / 止回阀）</option>
-              <option>压力容器 / 定制件</option>
-              <option>组合订单（法兰 + 管件）</option>
-              <option>其他</option>
-            </select>
-          </div>
-
-          <!-- Specifications -->
-          <div>
-            <label for="specifications" class="block text-sm font-semibold text-theme-primary mb-2">规格说明 *</label>
+            <label for="specifications" class="block text-sm font-semibold text-theme-primary mb-2">需求描述 *</label>
             <textarea id="specifications" name="specifications" rows="5" required
               class="w-full rounded-lg border border-theme bg-theme px-4 py-3 text-theme-primary focus:outline-none focus:ring-2 focus:ring-amber-500"
-              placeholder="例如：ASME B16.5 对焊颈法兰，Class 300，NPS 6in，ASTM A105，RF面，数量 50片；另，90°弯头 LR，NPS 6in，SCH 40，A234 WPB，数量 30个"></textarea>
-          </div>
-
-          <!-- Quantity & Delivery -->
-          <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <div>
-              <label for="quantity" class="block text-sm font-semibold text-theme-primary mb-2">数量</label>
-              <input type="text" id="quantity" name="quantity"
-                class="w-full rounded-lg border border-theme bg-theme px-4 py-3 text-theme-primary focus:outline-none focus:ring-2 focus:ring-amber-500"
-                placeholder="如：100片，50套" />
-            </div>
-            <div>
-              <label for="delivery" class="block text-sm font-semibold text-theme-primary mb-2">期望交货期</label>
-              <input type="text" id="delivery" name="delivery"
-                class="w-full rounded-lg border border-theme bg-theme px-4 py-3 text-theme-primary focus:outline-none focus:ring-2 focus:ring-amber-500"
-                placeholder="如：45天内，2025年Q2" />
-            </div>
-          </div>
-
-          <!-- Destination -->
-          <div>
-            <label for="destination" class="block text-sm font-semibold text-theme-primary mb-2">目的地港口/国家</label>
-            <input type="text" id="destination" name="destination"
-              class="w-full rounded-lg border border-theme bg-theme px-4 py-3 text-theme-primary focus:outline-none focus:ring-2 focus:ring-amber-500"
-              placeholder="如：迪拜港，德国汉堡，Houston TX" />
-          </div>
-
-          <!-- Notes -->
-          <div>
-            <label for="notes" class="block text-sm font-semibold text-theme-primary mb-2">其他要求</label>
-            <textarea id="notes" name="notes" rows="3"
-              class="w-full rounded-lg border border-theme bg-theme px-4 py-3 text-theme-primary focus:outline-none focus:ring-2 focus:ring-amber-500"
-              placeholder="材质证书要求（MTC）、第三方检验、特殊包装、涂层等"></textarea>
+              placeholder="例如：ASME B16.5 对焊颈法兰，Class 300，NPS 6in，ASTM A105，RF面，数量 50片，发往 Houston TX"></textarea>
+            <p class="mt-2 text-xs text-theme-muted">
+              请尽量包含：标准、材质、尺寸/压力等级、数量、目的地港口。规格不全也可以直接描述项目，我们会邮件协助确认。
+            </p>
           </div>
 
           <!-- Submit -->

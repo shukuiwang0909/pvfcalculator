@@ -48,40 +48,23 @@ const breadcrumbItems = [
           <input type="hidden" name="_subject" value="New PVF Calculator Quote Request" />
           <input type="hidden" name="_next" value="https://pvfcalculator.com/request-a-quote/thanks/" />
           <input type="text" name="_gotcha" style="display:none" tabindex="-1" autocomplete="off" />
-          <!-- Contact Info -->
+          <!-- Contact (optional) -->
           <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
               <label for="name" class="block text-sm font-semibold text-theme-primary mb-2">
-                Your Name *
+                Your Name <span class="text-theme-muted font-normal">(optional)</span>
               </label>
               <input 
                 type="text" 
                 id="name" 
                 name="name" 
-                required
                 class="w-full rounded-lg border border-theme bg-theme px-4 py-3 text-theme-primary focus:outline-none focus:ring-2 focus:ring-amber-500"
                 placeholder="John Smith"
               />
             </div>
             <div>
-              <label for="email" class="block text-sm font-semibold text-theme-primary mb-2">
-                Email Address *
-              </label>
-              <input 
-                type="email" 
-                id="email" 
-                name="email" 
-                required
-                class="w-full rounded-lg border border-theme bg-theme px-4 py-3 text-theme-primary focus:outline-none focus:ring-2 focus:ring-amber-500"
-                placeholder="john@company.com"
-              />
-            </div>
-          </div>
-
-          <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <div>
               <label for="company" class="block text-sm font-semibold text-theme-primary mb-2">
-                Company Name
+                Company <span class="text-theme-muted font-normal">(optional)</span>
               </label>
               <input 
                 type="text" 
@@ -91,117 +74,39 @@ const breadcrumbItems = [
                 placeholder="ABC Trading Co."
               />
             </div>
-            <div>
-              <label for="country" class="block text-sm font-semibold text-theme-primary mb-2">
-                Country / Region
-              </label>
-              <input 
-                type="text" 
-                id="country" 
-                name="country" 
-                class="w-full rounded-lg border border-theme bg-theme px-4 py-3 text-theme-primary focus:outline-none focus:ring-2 focus:ring-amber-500"
-                placeholder="United States"
-              />
-            </div>
           </div>
 
-          <!-- Product Type -->
+          <!-- Email (required) -->
           <div>
-            <label class="block text-sm font-semibold text-theme-primary mb-3">
-              Product Type *
+            <label for="email" class="block text-sm font-semibold text-theme-primary mb-2">
+              Email Address *
             </label>
-            <div class="grid grid-cols-2 sm:grid-cols-3 gap-3">
-              <label class="flex items-center gap-2 rounded-lg border border-theme bg-theme px-4 py-3 cursor-pointer hover:border-amber-500/50 transition">
-                <input type="checkbox" name="product" value="flanges" class="accent-radio" />
-                <span class="text-theme-primary">Flanges</span>
-              </label>
-              <label class="flex items-center gap-2 rounded-lg border border-theme bg-theme px-4 py-3 cursor-pointer hover:border-amber-500/50 transition">
-                <input type="checkbox" name="product" value="elbows" class="accent-radio" />
-                <span class="text-theme-primary">Elbows</span>
-              </label>
-              <label class="flex items-center gap-2 rounded-lg border border-theme bg-theme px-4 py-3 cursor-pointer hover:border-amber-500/50 transition">
-                <input type="checkbox" name="product" value="tees" class="accent-radio" />
-                <span class="text-theme-primary">Tees</span>
-              </label>
-              <label class="flex items-center gap-2 rounded-lg border border-theme bg-theme px-4 py-3 cursor-pointer hover:border-amber-500/50 transition">
-                <input type="checkbox" name="product" value="reducers" class="accent-radio" />
-                <span class="text-theme-primary">Reducers</span>
-              </label>
-              <label class="flex items-center gap-2 rounded-lg border border-theme bg-theme px-4 py-3 cursor-pointer hover:border-amber-500/50 transition">
-                <input type="checkbox" name="product" value="pipe" class="accent-radio" />
-                <span class="text-theme-primary">Pipe</span>
-              </label>
-              <label class="flex items-center gap-2 rounded-lg border border-theme bg-theme px-4 py-3 cursor-pointer hover:border-amber-500/50 transition">
-                <input type="checkbox" name="product" value="valves" class="accent-radio" />
-                <span class="text-theme-primary">Valves</span>
-              </label>
-              <label class="flex items-center gap-2 rounded-lg border border-theme bg-theme px-4 py-3 cursor-pointer hover:border-amber-500/50 transition">
-                <input type="checkbox" name="product" value="pressure-vessels" class="accent-radio" />
-                <span class="text-theme-primary">Pressure Vessels / Custom</span>
-              </label>
-              <label class="flex items-center gap-2 rounded-lg border border-theme bg-theme px-4 py-3 cursor-pointer hover:border-amber-500/50 transition">
-                <input type="checkbox" name="product" value="custom" class="accent-radio" />
-                <span class="text-theme-primary">Custom</span>
-              </label>
-            </div>
+            <input 
+              type="email" 
+              id="email" 
+              name="email" 
+              required
+              class="w-full rounded-lg border border-theme bg-theme px-4 py-3 text-theme-primary focus:outline-none focus:ring-2 focus:ring-amber-500"
+              placeholder="john@company.com"
+            />
           </div>
 
-          <!-- Specifications -->
-          <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
-            <div>
-              <label for="standard" class="block text-sm font-semibold text-theme-primary mb-2">
-                Standard
-              </label>
-              <select id="standard" name="standard" class="w-full rounded-lg border border-theme bg-theme px-4 py-3 text-theme-primary focus:outline-none focus:ring-2 focus:ring-amber-500">
-                <option value="">Select Standard</option>
-                <option value="asme-b16-5">ASME B16.5 (Flanges)</option>
-                <option value="asme-b16-9">ASME B16.9 (Fittings)</option>
-                <option value="asme-b16-47">ASME B16.47 (Large Flanges)</option>
-                <option value="en-1092">EN 1092 (European)</option>
-                <option value="jis">JIS (Japanese)</option>
-                <option value="custom">Custom / Other</option>
-              </select>
-            </div>
-            <div>
-              <label for="material" class="block text-sm font-semibold text-theme-primary mb-2">
-                Material
-              </label>
-              <select id="material" name="material" class="w-full rounded-lg border border-theme bg-theme px-4 py-3 text-theme-primary focus:outline-none focus:ring-2 focus:ring-amber-500">
-                <option value="">Select Material</option>
-                <option value="a105">Carbon Steel A105</option>
-                <option value="a106">Carbon Steel A106</option>
-                <option value="304">Stainless 304 / 304L</option>
-                <option value="316">Stainless 316 / 316L</option>
-                <option value="alloy">Alloy Steel (F11, F22, F91)</option>
-                <option value="custom">Custom Material</option>
-              </select>
-            </div>
-            <div>
-              <label for="quantity" class="block text-sm font-semibold text-theme-primary mb-2">
-                Estimated Quantity
-              </label>
-              <input 
-                type="text" 
-                id="quantity" 
-                name="quantity" 
-                class="w-full rounded-lg border border-theme bg-theme px-4 py-3 text-theme-primary focus:outline-none focus:ring-2 focus:ring-amber-500"
-                placeholder="e.g., 100 pcs"
-              />
-            </div>
-          </div>
-
-          <!-- Message -->
+          <!-- Requirements (required) -->
           <div>
-            <label for="message" class="block text-sm font-semibold text-theme-primary mb-2">
-              Additional Details
+            <label for="specifications" class="block text-sm font-semibold text-theme-primary mb-2">
+              What do you need quoted? *
             </label>
             <textarea 
-              id="message" 
-              name="message" 
-              rows="4"
+              id="specifications" 
+              name="specifications" 
+              rows="5"
+              required
               class="w-full rounded-lg border border-theme bg-theme px-4 py-3 text-theme-primary focus:outline-none focus:ring-2 focus:ring-amber-500"
-              placeholder="Please include sizes, classes, schedules, delivery terms, or any special requirements..."
+              placeholder="e.g., ASME B16.5 weld neck flanges, Class 300, NPS 6&quot;, A105, RF, qty 50 pcs — delivery to Houston, TX"
             ></textarea>
+            <p class="mt-2 text-xs text-theme-muted">
+              Include standard, material, size / class, quantity, and destination if known. Specs not ready? Just describe the project — we'll confirm the details by email.
+            </p>
           </div>
 
           <!-- Submit -->
