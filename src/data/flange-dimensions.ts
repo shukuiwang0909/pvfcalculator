@@ -156,7 +156,7 @@ export const MATERIALS: Material[] = [
   { id: 'lf2',     name: 'Low-temperature Steel LF2',  standard: 'ASTM A350',    density: 7850 },
   { id: 'f304',    name: 'Stainless F304 / F304L',     standard: 'ASTM A182',    density: 8000 },
   { id: 'f316',    name: 'Stainless F316 / F316L',     standard: 'ASTM A182',    density: 7980 },
-  { id:',    name: 'Stainless F321',              standard: 'ASTM A182',    density: 8000 },
+  { id: 'f321',    name: 'Stainless F321',              standard: 'ASTM A182',    density: 8000 },
   { id: 'f347',    name: 'Stainless F347',              standard: 'ASTM A182',    density: 8000 },
   { id: 'f11',     name: 'Alloy Steel F11 (1¼Cr)',      standard: 'ASTM A182',    density: 7820 },
   { id: 'f22',     name: 'Alloy Steel F22 (2¼Cr)',      standard: 'ASTM A182',    density: 7850 },
