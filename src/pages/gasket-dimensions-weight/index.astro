@@ -1,0 +1,1037 @@
+---
+import Base from '../../layouts/Base.astro';
+import FaqJsonLd from '../../components/FaqJsonLd.astro';
+import {
+  GASKET_MATERIALS,
+  NON_METALLIC_ROWS,
+  NON_METALLIC_STYLES,
+  RING_JOINT_ROWS,
+  RING_JOINT_SHAPES,
+  SPIRAL_WOUND_ROWS,
+  SPIRAL_WOUND_STYLES,
+} from '../../data/gasket-dimensions';
+import { computeGasketWeight, toWeightUnit } from '../../lib/gasket-weight-calculations';
+
+const title = "Gasket Dimensions & Weight Calculator (ASME B16.20 / B16.21)";
+const description = "Free ASME B16.20 and B16.21 gasket weight calculator: spiral wound (CG/CGI/CGO/CGI-O), RX/BX ring joint and non-metallic sheet gaskets. Get winding ID/OD, ring dimensions and single-piece or batch weight in kg or lb.";
+const canonical = "https://pvfcalculator.com/gasket-dimensions-weight/";
+
+const fmt = (value: number, digits = 2) =>
+  value.toLocaleString("en-US", { minimumFractionDigits: digits, maximumFractionDigits: digits });
+
+function fmtWeight(value: number): string {
+  const digits = value < 0.1 ? 4 : value < 1 ? 3 : value < 100 ? 2 : 1;
+  return fmt(value, digits);
+}
+
+function unitKg(selection: Parameters<typeof computeGasketWeight>[0]): number | null {
+  const result = computeGasketWeight(selection);
+  return result.ok ? result.unitWeightKg : null;
+}
+
+const familyNames: Record<string, string> = {
+  'spiral-wound': 'Spiral wound',
+  'ring-joint': 'Ring joint',
+  'non-metallic': 'Non-metallic',
+};
+
+/* ---- Spiral wound chart sections ---------------------------------- */
+const SPIRAL_HIGH_SELECTION_NPS = [0.5, 1, 2, 4, 6, 8, 12];
+const spiralSections = [
+  { label: 'Class 150 — NPS 1/2″ to 24″', cls: 150, fullSizeList: true },
+  { label: 'Class 300 — NPS 1/2″ to 24″', cls: 300, fullSizeList: true },
+  { label: 'Class 600 — selected sizes', cls: 600, fullSizeList: false },
+  { label: 'Class 900 — selected sizes', cls: 900, fullSizeList: false },
+  { label: 'Class 1500 — selected sizes', cls: 1500, fullSizeList: false },
+  { label: 'Class 2500 — selected sizes', cls: 2500, fullSizeList: false },
+].map((section) => ({
+  ...section,
+  rows: SPIRAL_WOUND_ROWS
+    .filter(
+      (row) =>
+        row.pressureClass === section.cls &&
+        (section.fullSizeList || SPIRAL_HIGH_SELECTION_NPS.includes(row.nps))
+    )
+    .map((row) => ({
+      ...row,
+      cgKg: unitKg({
+        family: 'spiral-wound',
+        style: 'CG',
+        pressureClass: row.pressureClass,
+        nps: row.nps,
+        material: 'cs',
+        quantity: 1,
+        unit: 'kg',
+      }),
+      cgioKg: unitKg({
+        family: 'spiral-wound',
+        style: 'CGIO',
+        pressureClass: row.pressureClass,
+        nps: row.nps,
+        material: 'cs',
+        quantity: 1,
+        unit: 'kg',
+      }),
+    })),
+}));
+
+/* ---- Ring joint chart sections ------------------------------------ */
+const ringSections = (['RX', 'BX'] as const).map((series) => ({
+  series,
+  rows: RING_JOINT_ROWS.filter((row) => row.series === series).map((row) => ({
+    ...row,
+    octKg: unitKg({
+      family: 'ring-joint',
+      ringNo: row.ringNo,
+      shape: 'octagonal',
+      material: 'cs',
+      quantity: 1,
+      unit: 'kg',
+    }),
+  })),
+}));
+
+/* ---- Non-metallic chart sections ---------------------------------- */
+const NON_METALLIC_CHART_NPS = [0.5, 0.75, 1, 1.5, 2, 3, 4, 6, 8, 10, 12];
+const nonMetallicSections = [
+  { label: 'Full-face (FF) — Class 150', style: 'FF', cls: 150 },
+  { label: 'Full-face (FF) — Class 300', style: 'FF', cls: 300 },
+  { label: 'Raised-face ring (RF) — Class 150', style: 'RF', cls: 150 },
+  { label: 'Raised-face ring (RF) — Class 300', style: 'RF', cls: 300 },
+].map((section) => ({
+  ...section,
+  rows: NON_METALLIC_ROWS
+    .filter(
+      (row) =>
+        row.style === section.style &&
+        row.pressureClass === section.cls &&
+        NON_METALLIC_CHART_NPS.includes(row.nps)
+    )
+    .map((row) => ({
+      ...row,
+      graphiteKg: unitKg({
+        family: 'non-metallic',
+        style: row.style,
+        pressureClass: row.pressureClass,
+        nps: row.nps,
+        material: 'graphite',
+        quantity: 1,
+        unit: 'kg',
+      }),
+    })),
+}));
+
+/* ---- Initial result (default selection) --------------------------- */
+const defaultResult = computeGasketWeight({
+  family: 'spiral-wound',
+  style: 'CGI',
+  pressureClass: 150,
+  nps: 2,
+  material: 'ss316',
+  quantity: 1,
+  unit: 'kg',
+});
+const initial = defaultResult.ok ? defaultResult : null;
+
+const initialSummary = initial
+  ? `${initial.label} · ${initial.material.name} · ${initial.quantity} pcs`
+  : '—';
+const initialUnitWeight = initial ? `${fmtWeight(initial.unitWeight)} ${initial.unit}` : '—';
+const initialUnitAlt = initial
+  ? `${fmtWeight(initial.unit === 'kg' ? initial.unitWeightLb : initial.unitWeightKg)} ${initial.unit === 'kg' ? 'lb' : 'kg'} per piece`
+  : '';
+const initialBatchWeight = initial ? `${fmtWeight(initial.batchWeight)} ${initial.unit}` : '—';
+const initialBatchAlt = initial
+  ? `${fmtWeight(initial.unit === 'kg' ? initial.batchWeightLb : initial.batchWeightKg)} ${initial.unit === 'kg' ? 'lb' : 'kg'} for ${initial.quantity} pcs`
+  : '';
+const initialId = initial ? `${fmt(initial.dimensions.innerDiameterMm, 1)} mm` : '—';
+const initialOd = initial ? `${fmt(initial.dimensions.outerDiameterMm, 1)} mm` : '—';
+const initialThick = initial ? `${fmt(initial.dimensions.thicknessMm, 1)} mm` : '—';
+const initialVolume = initial ? `${fmt(initial.volumeCm3, 2)} cm³` : '—';
+const initialMaterial = initial
+  ? `${initial.material.name} (${initial.material.standard}) · density ${fmt(initial.material.density, 0)} kg/m³`
+  : '—';
+
+/* ---- FAQ ----------------------------------------------------------- */
+const faqs = [
+  {
+    q: 'How does the calculator work out gasket weight?',
+    a: 'Each gasket is modelled as a geometric solid multiplied by material density. Spiral wound gaskets use the winding annulus at 4.5 mm thickness with a 0.5 metal-strip fraction to allow for the graphite or PTFE filler, plus a 4.5 mm inner ring and a 3.2 mm outer centering ring when those options are selected. Ring joint gaskets use the pitch diameter, flat width A, height H and a section factor of 0.82 for octagonal or π/4 for oval rings. Non-metallic sheet gaskets use the annulus between ID and OD at the selected thickness.'
+  },
+  {
+    q: 'What do CG, CGI, CGO and CGI/O mean?',
+    a: 'CG is the winding only. CGI (often written CG with IR) adds an inner ring inside the winding. CGO adds an outer centering ring that locates the gasket on the bolt circle. CGI/O combines both rings and is common for Class 600 and above. The style selector changes the calculated weight because the inner and outer rings are solid metal.'
+  },
+  {
+    q: 'Which dimensions are needed for an ASME B16.20 spiral wound gasket?',
+    a: 'Winding ID and winding OD define the sealing element, the inner ring ID defines the bore clearance and the centering ring OD defines the outside diameter that fits inside the bolts. This page lists those four dimensions for Class 150 and 300 across NPS 1/2″ to 24″, and for selected sizes in Class 600, 900, 1500 and 2500.'
+  },
+  {
+    q: 'What is the difference between RX and BX ring joint gaskets?',
+    a: 'RX rings (API 6B, 15.9 mm high) are used on lower-pressure ring joint flanges, while BX rings (API 6BX, 19.1 mm high) are heavier sections used on API 6BX flanges and higher pressures. Either ring can be octagonal or oval; the oval section is lighter because its cross-section fill factor is π/4 instead of 0.82.'
+  },
+  {
+    q: 'Are bolt holes deducted from full-face gasket weight?',
+    a: 'No. Full-face ASME B16.21 gaskets are calculated as a plain annulus between ID and OD, matching the usual catalogue practice of quoting sheet weight without deducting bolt holes. The holes remove only a small share of the weight, so the plain-annulus value stays close to supplier figures.'
+  },
+  {
+    q: 'Which material densities are used?',
+    a: 'Carbon steel / soft iron is taken as 7,850 kg/m³, 304 stainless as 8,000, 316/316L as 7,980, 321 as 7,900, 410 as 7,700, F5 as 7,800, F11 as 7,820 and Inconel 825 as 8,140 kg/m³ for metallic gaskets. For non-metallic sheet, PTFE is 2,200, flexible graphite 1,700, compressed non-asbestos fibre 1,900 and EPDM 1,300 kg/m³. The material list only offers grades normally used in the selected gasket family.'
+  },
+  {
+    q: 'Can I use the gasket thickness with flange bolt length and flange weight checks?',
+    a: 'Yes. Gasket thickness changes the assembled joint stack-up, so check bolt diameter, count and minimum length on the flange bolt chart at https://pvfcalculator.com/flange-bolt-chart/ after allowing for the gasket, and total the flange weight with the flange weight calculator at https://pvfcalculator.com/flange-weight-calculator/ before adding the studs and gaskets.'
+  },
+  {
+    q: 'Why does my supplier\'s gasket weight differ from the calculator?',
+    a: 'Real gaskets vary with filler content, winding strip thickness, ring section shape, machining tolerance and actual material density. The figures here are geometric estimates from the tabulated ASME B16.20 / B16.21 dimensions and nominal densities, so use them for estimating and freight planning and confirm critical weights against the manufacturer drawing or certificate.'
+  },
+];
+
+const faqItems = faqs.map((item) => ({ question: item.q, answer: item.a }));
+
+function linkify(text: string): string {
+  return text
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(
+      /(https:\/\/pvfcalculator\.com\/[^\s)]+)/g,
+      '<a href="$1" class="accent-text hover:underline">$1</a>'
+    );
+}
+
+/* ---- Structured data ---------------------------------------------- */
+const appJsonLd = {
+  '@context': 'https://schema.org',
+  '@type': 'WebApplication',
+  name: 'Gasket Dimensions & Weight Calculator',
+  url: canonical,
+  applicationCategory: 'EngineeringApplication',
+  operatingSystem: 'Any (web browser)',
+  description,
+  offers: { '@type': 'Offer', price: '0', priceCurrency: 'USD' },
+  provider: { '@type': 'Organization', name: 'pvfcalculator.com', url: 'https://pvfcalculator.com/' },
+};
+
+const breadcrumbItems = [
+  { name: 'Home', url: '/' },
+  { name: 'Gasket Dimensions & Weight Calculator', url: '/gasket-dimensions-weight/' },
+];
+---
+<Base title={title} description={description} canonical={canonical} jsonLd={appJsonLd} breadcrumbItems={breadcrumbItems} ctaHref='#calculator'>
+  <div class='mx-auto max-w-6xl px-4 py-8 sm:py-10'>
+    <!-- Hero -->
+    <div class='mb-8'>
+      <h1 class='text-3xl font-extrabold tracking-tight text-theme-primary sm:text-4xl'>
+        Gasket Dimensions &amp; Weight Calculator <span class='accent-text'>(ASME B16.20 / B16.21)</span>
+      </h1>
+      <p class='mt-3 max-w-3xl text-theme-secondary'>
+        Look up spiral wound winding and ring diameters, RX/BX ring joint pitch dimensions and
+        non-metallic sheet cut sizes, then calculate <strong>single-piece and batch gasket weight</strong>
+        from the gasket geometry and material density. Supports kg and lb switching for the same result.
+      </p>
+      <p class='mt-2 text-sm text-theme-muted'>
+        For flange weight and bolt length, use the
+        <a href='/flange-weight-calculator/' class='accent-text hover:underline'>ASME B16.5 flange weight calculator</a>
+        and the
+        <a href='/flange-bolt-chart/' class='accent-text hover:underline'>flange bolt chart</a>.
+      </p>
+    </div>
+
+    <!-- Calculator -->
+    <section id='calculator' class='card p-4 sm:p-6' aria-label='Gasket dimensions and weight calculator'>
+      <h2 class='mb-4 text-lg font-bold text-theme-primary'>Calculate gasket dimensions and weight</h2>
+      <div class='grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4'>
+        <div>
+          <label for='g-family' class='mb-1 block text-sm font-semibold text-theme-secondary'>Gasket family</label>
+          <select id='g-family' class='field w-full rounded-lg px-3 py-2 text-sm'>
+            <option value='spiral-wound' selected>Spiral wound (ASME B16.20)</option>
+            <option value='ring-joint'>Ring joint RX / BX (ASME B16.20)</option>
+            <option value='non-metallic'>Non-metallic sheet (ASME B16.21)</option>
+          </select>
+        </div>
+
+        <div id='wrap-spiral-style'>
+          <label for='g-spiral-style' class='mb-1 block text-sm font-semibold text-theme-secondary'>Spiral wound style</label>
+          <select id='g-spiral-style' class='field w-full rounded-lg px-3 py-2 text-sm'>
+            {SPIRAL_WOUND_STYLES.map((style) => (
+              <option value={style.id} selected={style.id === 'CGI'}>{style.name}</option>
+            ))}
+          </select>
+          <p class='mt-1 text-xs text-theme-muted'>CG = winding only · CGI = inner ring · CGO = outer ring · CGI/O = both rings.</p>
+        </div>
+
+        <div id='wrap-nm-style' class='hidden'>
+          <label for='g-nm-style' class='mb-1 block text-sm font-semibold text-theme-secondary'>Non-metallic style</label>
+          <select id='g-nm-style' class='field w-full rounded-lg px-3 py-2 text-sm'>
+            {NON_METALLIC_STYLES.map((style) => (
+              <option value={style.id} selected={style.id === 'FF'}>{style.name}</option>
+            ))}
+          </select>
+          <p class='mt-1 text-xs text-theme-muted'>FF = full-face sheet · RF = raised-face ring.</p>
+        </div>
+
+        <div id='wrap-ring' class='hidden'>
+          <label for='g-ring' class='mb-1 block text-sm font-semibold text-theme-secondary'>Ring number</label>
+          <select id='g-ring' class='field w-full rounded-lg px-3 py-2 text-sm'>
+            {(['RX', 'BX'] as const).map((series) => (
+              <optgroup label={`${series} rings`}>
+                {RING_JOINT_ROWS.filter((row) => row.series === series).map((row) => (
+                  <option value={row.ringNo} selected={row.ringNo === 'RX23'}>
+                    {row.ringNo} · P {row.pitchDiameter} mm · {row.sizeHint}
+                  </option>
+                ))}
+              </optgroup>
+            ))}
+          </select>
+          <p class='mt-1 text-xs text-theme-muted'>RX = API 6B (H 15.9 mm) · BX = API 6BX (H 19.1 mm).</p>
+        </div>
+
+        <div id='wrap-shape' class='hidden'>
+          <label for='g-shape' class='mb-1 block text-sm font-semibold text-theme-secondary'>Ring section</label>
+          <select id='g-shape' class='field w-full rounded-lg px-3 py-2 text-sm'>
+            {RING_JOINT_SHAPES.map((shape) => (
+              <option value={shape.id} selected={shape.id === 'octagonal'}>{shape.name}</option>
+            ))}
+          </select>
+          <p class='mt-1 text-xs text-theme-muted'>Octagonal fill 0.82 · oval fill π/4.</p>
+        </div>
+
+        <div id='wrap-class'>
+          <label for='g-class' class='mb-1 block text-sm font-semibold text-theme-secondary'>Pressure class</label>
+          <select id='g-class' class='field w-full rounded-lg px-3 py-2 text-sm'>
+            {[150, 300, 600, 900, 1500, 2500].map((cls) => (
+              <option value={String(cls)} selected={cls === 150}>Class {cls}</option>
+            ))}
+          </select>
+        </div>
+
+        <div id='wrap-nps'>
+          <label for='g-nps' class='mb-1 block text-sm font-semibold text-theme-secondary'>Nominal size (NPS)</label>
+          <select id='g-nps' class='field w-full rounded-lg px-3 py-2 text-sm'>
+            {SPIRAL_WOUND_ROWS.filter((row) => row.pressureClass === 150).map((row) => (
+              <option value={String(row.nps)} selected={row.nps === 2}>NPS {row.npsLabel}</option>
+            ))}
+          </select>
+        </div>
+
+        <div id='wrap-thickness' class='hidden'>
+          <label for='g-thickness' class='mb-1 block text-sm font-semibold text-theme-secondary'>Sheet thickness (mm)</label>
+          <input id='g-thickness' type='number' min='0.5' max='12.7' step='0.1' value='1.6' class='field w-full rounded-lg px-3 py-2 text-sm' />
+          <p class='mt-1 text-xs text-theme-muted'>Default 1.6 mm (1/16 in). Supported range 0.5–12.7 mm.</p>
+        </div>
+
+        <div>
+          <label for='g-material' class='mb-1 block text-sm font-semibold text-theme-secondary'>Material</label>
+          <select id='g-material' class='field w-full rounded-lg px-3 py-2 text-sm'>
+            {GASKET_MATERIALS.filter((material) => material.families.includes('spiral-wound')).map((material) => (
+              <option value={material.id} selected={material.id === 'ss316'}>
+                {material.name} — {material.standard} ({material.density} kg/m³)
+              </option>
+            ))}
+          </select>
+        </div>
+
+        <div>
+          <label for='g-qty' class='mb-1 block text-sm font-semibold text-theme-secondary'>Quantity</label>
+          <input id='g-qty' type='number' min='1' max='100000' step='1' value='1' class='field w-full rounded-lg px-3 py-2 text-sm' />
+        </div>
+
+        <div>
+          <label class='mb-1 block text-sm font-semibold text-theme-secondary'>Weight unit</label>
+          <div class='flex overflow-hidden rounded-lg border border-theme' role='group' aria-label='Weight unit'>
+            <button id='g-unit-kg' type='button' class='unit-btn flex-1 px-3 py-2 text-sm font-semibold transition'>kg</button>
+            <button id='g-unit-lb' type='button' class='unit-btn flex-1 px-3 py-2 text-sm font-semibold transition'>lb</button>
+          </div>
+        </div>
+      </div>
+
+      <div id='g-error' class='disclaimer mt-4 hidden rounded-lg px-4 py-3 text-sm' role='alert'></div>
+
+      <div class='mt-6 grid grid-cols-1 gap-4 lg:grid-cols-3'>
+        <div id='g-results' class='result-panel rounded-xl p-5 lg:col-span-2'>
+          <p class='text-xs font-medium uppercase tracking-wider text-theme-muted'>Gasket weight estimate</p>
+          <p id='g-summary' class='mt-1 text-sm font-semibold text-theme-secondary'>{initialSummary}</p>
+          <div class='mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4'>
+            <div>
+              <p class='text-xs text-theme-muted'>Single-piece weight</p>
+              <p class='mt-1 text-2xl font-extrabold tabular-nums text-theme-primary'><span id='g-unit-weight'>{initialUnitWeight}</span></p>
+              <p class='text-xs text-theme-muted'><span id='g-unit-alt'>{initialUnitAlt}</span></p>
+            </div>
+            <div>
+              <p class='text-xs text-theme-muted'>Batch weight</p>
+              <p class='mt-1 text-2xl font-extrabold tabular-nums accent-text'><span id='g-batch-weight'>{initialBatchWeight}</span></p>
+              <p class='text-xs text-theme-muted'><span id='g-batch-alt'>{initialBatchAlt}</span></p>
+            </div>
+            <div>
+              <p class='text-xs text-theme-muted'>Key ID / OD</p>
+              <p class='mt-1 text-sm font-semibold text-theme-primary'><span id='g-id'>{initialId}</span> / <span id='g-od'>{initialOd}</span></p>
+              <p class='text-xs text-theme-muted'>Thickness <span id='g-thick'>{initialThick}</span></p>
+            </div>
+            <div>
+              <p class='text-xs text-theme-muted'>Geometric volume</p>
+              <p class='mt-1 text-2xl font-extrabold tabular-nums text-theme-primary'><span id='g-volume'>{initialVolume}</span></p>
+              <p class='text-xs text-theme-muted'>Composite winding included</p>
+            </div>
+          </div>
+          <div class='mt-4 border-t border-theme pt-3 text-sm'>
+            <p class='mb-1 text-xs font-semibold uppercase tracking-wider text-theme-muted'>Weight breakdown</p>
+            <ul id='g-components' class='text-sm'>
+              {initial ? initial.components.map((component) => (
+                <li class='flex justify-between gap-3 border-b border-theme py-1'>
+                  <span class='text-theme-muted'>{component.name}</span>
+                  <span class='font-mono text-theme-secondary'>
+                    {fmtWeight(toWeightUnit(component.weightKg, initial.unit))} {initial.unit}
+                  </span>
+                </li>
+              )) : null}
+            </ul>
+            <p id='g-material' class='mt-2 text-xs text-theme-muted'>{initialMaterial}</p>
+          </div>
+        </div>
+
+        <div class='card lg:col-span-1'>
+          <p class='mb-2 text-xs font-semibold uppercase tracking-wider text-theme-muted'>Standards &amp; assumptions</p>
+          <dl class='space-y-2 text-sm'>
+            <div class='flex justify-between gap-3'><dt class='text-theme-muted'>Spiral wound</dt><dd class='font-semibold text-theme-secondary'>ASME B16.20</dd></div>
+            <div class='flex justify-between gap-3'><dt class='text-theme-muted'>Ring joint</dt><dd class='font-semibold text-theme-secondary'>ASME B16.20 RX / BX</dd></div>
+            <div class='flex justify-between gap-3'><dt class='text-theme-muted'>Non-metallic</dt><dd class='font-semibold text-theme-secondary'>ASME B16.21</dd></div>
+            <div class='flex justify-between gap-3'><dt class='text-theme-muted'>Winding thickness</dt><dd class='font-semibold text-theme-secondary'>4.5 mm</dd></div>
+            <div class='flex justify-between gap-3'><dt class='text-theme-muted'>Centering ring</dt><dd class='font-semibold text-theme-secondary'>3.2 mm</dd></div>
+            <div class='flex justify-between gap-3'><dt class='text-theme-muted'>Ring height</dt><dd class='font-semibold text-theme-secondary'>RX 15.9 / BX 19.1 mm</dd></div>
+            <div class='flex justify-between gap-3'><dt class='text-theme-muted'>Sheet default</dt><dd class='font-semibold text-theme-secondary'>1.6 mm</dd></div>
+            <div class='flex justify-between gap-3'><dt class='text-theme-muted'>Unit conversion</dt><dd class='font-semibold text-theme-secondary'>1 kg = 2.2046 lb</dd></div>
+          </dl>
+          <details class='mt-3 text-xs text-theme-muted'>
+            <summary class='cursor-pointer font-medium accent-text hover:underline'>Data source</summary>
+            <p class='mt-1'>Spiral wound and ring joint dimensions follow ASME B16.20; non-metallic cut gaskets follow ASME B16.21 with the ASME B16.5 flange geometry. Values are rounded to 0.1 mm.</p>
+          </details>
+        </div>
+      </div>
+    </section>
+
+    <!-- How it works -->
+    <section class='mt-10' aria-label='How gasket weight is calculated'>
+      <h2 class='mb-3 text-xl font-bold text-theme-primary'>How the gasket weight is calculated</h2>
+      <div class='grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-4'>
+        <div class='card p-4'>
+          <p class='text-xs font-semibold uppercase tracking-wider accent-text'>Spiral wound</p>
+          <h3 class='mt-1 font-bold text-theme-primary'>Winding and rings</h3>
+          <p class='mt-2 text-sm leading-relaxed text-theme-secondary'>
+            Winding = π/4 × (winding OD² − winding ID²) × 4.5 mm × density × 0.5. The 0.5 factor
+            allows for the graphite or PTFE filler between the metal strips. Inner ring = π/4 ×
+            (winding ID² − inner ring ID²) × 4.5 mm × density. Outer ring = π/4 × (outer ring OD² −
+            winding OD²) × 3.2 mm × density.
+          </p>
+        </div>
+        <div class='card p-4'>
+          <p class='text-xs font-semibold uppercase tracking-wider accent-text'>Ring joint</p>
+          <h3 class='mt-1 font-bold text-theme-primary'>RX and BX sections</h3>
+          <p class='mt-2 text-sm leading-relaxed text-theme-secondary'>
+            Volume = π × pitch diameter P × flat width A × height H × section factor. Section factor
+            is 0.82 for octagonal rings and π/4 (0.7854) for oval rings. RX rings are 15.9 mm high;
+            BX rings are 19.1 mm high.
+          </p>
+        </div>
+        <div class='card p-4'>
+          <p class='text-xs font-semibold uppercase tracking-wider accent-text'>Non-metallic</p>
+          <h3 class='mt-1 font-bold text-theme-primary'>Sheet and ring cut gaskets</h3>
+          <p class='mt-2 text-sm leading-relaxed text-theme-secondary'>
+            Volume = π/4 × (OD² − ID²) × sheet thickness. Thickness defaults to 1.6 mm and can be
+            adjusted between 0.5 and 12.7 mm. Full-face gaskets are modelled as a plain annulus;
+            bolt holes are not deducted, matching common catalogue practice.
+          </p>
+        </div>
+        <div class='card p-4'>
+          <p class='text-xs font-semibold uppercase tracking-wider accent-text'>Validation</p>
+          <h3 class='mt-1 font-bold text-theme-primary'>Checked inputs and units</h3>
+          <p class='mt-2 text-sm leading-relaxed text-theme-secondary'>
+            Each result checks family, pressure class, NPS, ring number, ring shape, material,
+            thickness and whole-number quantity before returning a weight. The kg/lb toggle
+            converts the same kilogram result (1 kg = 2.2046226218 lb), so both readings agree.
+          </p>
+        </div>
+      </div>
+    </section>
+
+    <!-- Spiral wound chart -->
+    <section class='mt-10' aria-label='ASME B16.20 spiral wound gasket dimensions and weights'>
+      <h2 class='mb-1 text-xl font-bold text-theme-primary'>ASME B16.20 spiral wound gasket dimensions (mm)</h2>
+      <p class='mb-3 max-w-3xl text-sm text-theme-secondary'>
+        Winding ID and OD, inner ring ID and centering ring OD by class. Chart weights are single-piece
+        for carbon steel wire (7,850 kg/m³): CG = winding only; CGI/O = winding with inner and outer
+        rings. Winding and inner ring thickness 4.5 mm; centering ring 3.2 mm.
+      </p>
+      {spiralSections.map((section) => (
+        <div class='mb-6'>
+          <h3 class='mb-2 text-sm font-bold uppercase tracking-wider accent-text'>{section.label}</h3>
+          <div class='overflow-x-auto rounded-xl border border-theme bg-theme-secondary'>
+            <table class='w-full min-w-[52rem] border-collapse text-sm'>
+              <caption class='sr-only'>ASME B16.20 spiral wound gasket dimensions and carbon steel weights, {section.label}</caption>
+              <thead>
+                <tr class='bg-theme-tertiary'>
+                  <th scope='col' class='whitespace-nowrap border-b border-theme px-3 py-2.5 text-left text-xs font-semibold uppercase tracking-wider text-theme-muted'>NPS</th>
+                  <th scope='col' class='whitespace-nowrap border-b border-theme px-3 py-2.5 text-right text-xs font-semibold uppercase tracking-wider text-theme-muted'>Winding ID (mm)</th>
+                  <th scope='col' class='whitespace-nowrap border-b border-theme px-3 py-2.5 text-right text-xs font-semibold uppercase tracking-wider text-theme-muted'>Winding OD (mm)</th>
+                  <th scope='col' class='whitespace-nowrap border-b border-theme px-3 py-2.5 text-right text-xs font-semibold uppercase tracking-wider text-theme-muted'>Inner ring ID (mm)</th>
+                  <th scope='col' class='whitespace-nowrap border-b border-theme px-3 py-2.5 text-right text-xs font-semibold uppercase tracking-wider text-theme-muted'>Centering ring OD (mm)</th>
+                  <th scope='col' class='whitespace-nowrap border-b border-theme px-3 py-2.5 text-right text-xs font-semibold uppercase tracking-wider text-theme-muted'>CG (kg)</th>
+                  <th scope='col' class='whitespace-nowrap border-b border-theme px-3 py-2.5 text-right text-xs font-semibold uppercase tracking-wider text-theme-muted'>CGI/O (kg)</th>
+                </tr>
+              </thead>
+              <tbody class='divide-y divide-theme'>
+                {section.rows.map((row) => (
+                  <tr class='hover:bg-theme-tertiary'>
+                    <th scope='row' class='whitespace-nowrap px-3 py-2 text-left font-semibold text-theme-primary'>{row.npsLabel}</th>
+                    <td class='whitespace-nowrap px-3 py-2 text-right font-mono text-theme-secondary'>{fmt(row.windingId, 1)}</td>
+                    <td class='whitespace-nowrap px-3 py-2 text-right font-mono text-theme-secondary'>{fmt(row.windingOd, 1)}</td>
+                    <td class='whitespace-nowrap px-3 py-2 text-right font-mono text-theme-secondary'>{fmt(row.innerRingId, 1)}</td>
+                    <td class='whitespace-nowrap px-3 py-2 text-right font-mono text-theme-secondary'>{fmt(row.outerRingOd, 1)}</td>
+                    <td class='whitespace-nowrap px-3 py-2 text-right font-mono text-theme-secondary'>{row.cgKg !== null ? fmtWeight(row.cgKg) : '—'}</td>
+                    <td class='whitespace-nowrap px-3 py-2 text-right font-mono font-semibold text-theme-primary'>{row.cgioKg !== null ? fmtWeight(row.cgioKg) : '—'}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      ))}
+    </section>
+
+    <!-- Ring joint chart -->
+    <section class='mt-10' aria-label='ASME B16.20 ring joint gasket dimensions and weights'>
+      <h2 class='mb-1 text-xl font-bold text-theme-primary'>ASME B16.20 RX / BX ring joint gaskets (mm)</h2>
+      <p class='mb-3 max-w-3xl text-sm text-theme-secondary'>
+        Pitch diameter P, flat width A and height H for common RX (API 6B) and BX (API 6BX) rings.
+        Envelope ID and OD are P − A and P + A. Chart weights are single-piece octagonal rings in
+        carbon steel (7,850 kg/m³); switch to oval for a lower weight.
+      </p>
+      {ringSections.map((section) => (
+        <div class='mb-6'>
+          <h3 class='mb-2 text-sm font-bold uppercase tracking-wider accent-text'>{section.series} rings — H 15.9 mm / 19.1 mm</h3>
+          <div class='overflow-x-auto rounded-xl border border-theme bg-theme-secondary'>
+            <table class='w-full min-w-[48rem] border-collapse text-sm'>
+              <caption class='sr-only'>ASME B16.20 {section.series} ring joint gasket dimensions and octagonal carbon steel weights</caption>
+              <thead>
+                <tr class='bg-theme-tertiary'>
+                  <th scope='col' class='whitespace-nowrap border-b border-theme px-3 py-2.5 text-left text-xs font-semibold uppercase tracking-wider text-theme-muted'>Ring No</th>
+                  <th scope='col' class='whitespace-nowrap border-b border-theme px-3 py-2.5 text-right text-xs font-semibold uppercase tracking-wider text-theme-muted'>Pitch Ø P (mm)</th>
+                  <th scope='col' class='whitespace-nowrap border-b border-theme px-3 py-2.5 text-right text-xs font-semibold uppercase tracking-wider text-theme-muted'>Width A (mm)</th>
+                  <th scope='col' class='whitespace-nowrap border-b border-theme px-3 py-2.5 text-right text-xs font-semibold uppercase tracking-wider text-theme-muted'>Height H (mm)</th>
+                  <th scope='col' class='whitespace-nowrap border-b border-theme px-3 py-2.5 text-right text-xs font-semibold uppercase tracking-wider text-theme-muted'>Envelope ID / OD (mm)</th>
+                  <th scope='col' class='whitespace-nowrap border-b border-theme px-3 py-2.5 text-left text-xs font-semibold uppercase tracking-wider text-theme-muted'>Typical service</th>
+                  <th scope='col' class='whitespace-nowrap border-b border-theme px-3 py-2.5 text-right text-xs font-semibold uppercase tracking-wider text-theme-muted'>Octagonal CS (kg)</th>
+                </tr>
+              </thead>
+              <tbody class='divide-y divide-theme'>
+                {section.rows.map((row) => (
+                  <tr class='hover:bg-theme-tertiary'>
+                    <th scope='row' class='whitespace-nowrap px-3 py-2 text-left font-semibold text-theme-primary'>{row.ringNo}</th>
+                    <td class='whitespace-nowrap px-3 py-2 text-right font-mono text-theme-secondary'>{fmt(row.pitchDiameter, 1)}</td>
+                    <td class='whitespace-nowrap px-3 py-2 text-right font-mono text-theme-secondary'>{fmt(row.ringWidth, 1)}</td>
+                    <td class='whitespace-nowrap px-3 py-2 text-right font-mono text-theme-secondary'>{fmt(row.ringHeight, 1)}</td>
+                    <td class='whitespace-nowrap px-3 py-2 text-right font-mono text-theme-secondary'>{fmt(row.pitchDiameter - row.ringWidth, 1)} / {fmt(row.pitchDiameter + row.ringWidth, 1)}</td>
+                    <td class='whitespace-nowrap px-3 py-2 text-theme-secondary'>{row.sizeHint}</td>
+                    <td class='whitespace-nowrap px-3 py-2 text-right font-mono font-semibold text-theme-primary'>{row.octKg !== null ? fmtWeight(row.octKg) : '—'}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      ))}
+    </section>
+
+    <!-- Non-metallic chart -->
+    <section class='mt-10' aria-label='ASME B16.21 non-metallic gasket dimensions and weights'>
+      <h2 class='mb-1 text-xl font-bold text-theme-primary'>ASME B16.21 non-metallic cut gasket sizes (mm)</h2>
+      <p class='mb-3 max-w-3xl text-sm text-theme-secondary'>
+        Full-face (FF) and raised-face ring (RF) cut gaskets for Class 150 and 300, NPS 1/2″ to 12″.
+        Chart weights are single-piece in flexible graphite sheet (1,700 kg/m³) at the default
+        1.6 mm thickness; select PTFE, CNAF, rubber or another thickness in the calculator.
+      </p>
+      {nonMetallicSections.map((section) => (
+        <div class='mb-6'>
+          <h3 class='mb-2 text-sm font-bold uppercase tracking-wider accent-text'>{section.label}</h3>
+          <div class='overflow-x-auto rounded-xl border border-theme bg-theme-secondary'>
+            <table class='w-full min-w-[40rem] border-collapse text-sm'>
+              <caption class='sr-only'>ASME B16.21 {section.label} gasket dimensions and graphite sheet weights</caption>
+              <thead>
+                <tr class='bg-theme-tertiary'>
+                  <th scope='col' class='whitespace-nowrap border-b border-theme px-3 py-2.5 text-left text-xs font-semibold uppercase tracking-wider text-theme-muted'>NPS</th>
+                  <th scope='col' class='whitespace-nowrap border-b border-theme px-3 py-2.5 text-right text-xs font-semibold uppercase tracking-wider text-theme-muted'>ID (mm)</th>
+                  <th scope='col' class='whitespace-nowrap border-b border-theme px-3 py-2.5 text-right text-xs font-semibold uppercase tracking-wider text-theme-muted'>OD (mm)</th>
+                  <th scope='col' class='whitespace-nowrap border-b border-theme px-3 py-2.5 text-right text-xs font-semibold uppercase tracking-wider text-theme-muted'>Thickness (mm)</th>
+                  <th scope='col' class='whitespace-nowrap border-b border-theme px-3 py-2.5 text-right text-xs font-semibold uppercase tracking-wider text-theme-muted'>Graphite sheet (kg)</th>
+                </tr>
+              </thead>
+              <tbody class='divide-y divide-theme'>
+                {section.rows.map((row) => (
+                  <tr class='hover:bg-theme-tertiary'>
+                    <th scope='row' class='whitespace-nowrap px-3 py-2 text-left font-semibold text-theme-primary'>{row.npsLabel}</th>
+                    <td class='whitespace-nowrap px-3 py-2 text-right font-mono text-theme-secondary'>{fmt(row.innerDiameter, 1)}</td>
+                    <td class='whitespace-nowrap px-3 py-2 text-right font-mono text-theme-secondary'>{fmt(row.outerDiameter, 1)}</td>
+                    <td class='whitespace-nowrap px-3 py-2 text-right font-mono text-theme-secondary'>{fmt(row.thickness, 1)}</td>
+                    <td class='whitespace-nowrap px-3 py-2 text-right font-mono font-semibold text-theme-primary'>{row.graphiteKg !== null ? fmtWeight(row.graphiteKg) : '—'}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      ))}
+    </section>
+
+    <!-- Material density table -->
+    <section class='mt-10' aria-label='Gasket material densities'>
+      <h2 class='mb-3 text-xl font-bold text-theme-primary'>Gasket material densities used in the calculator</h2>
+      <div class='overflow-x-auto rounded-xl border border-theme bg-theme-secondary'>
+        <table class='w-full min-w-[44rem] border-collapse text-sm'>
+          <caption class='sr-only'>Nominal densities of metallic and non-metallic gasket materials</caption>
+          <thead>
+            <tr class='bg-theme-tertiary'>
+              <th scope='col' class='whitespace-nowrap border-b border-theme px-3 py-2.5 text-left text-xs font-semibold uppercase tracking-wider text-theme-muted'>Material</th>
+              <th scope='col' class='whitespace-nowrap border-b border-theme px-3 py-2.5 text-left text-xs font-semibold uppercase tracking-wider text-theme-muted'>Standard / grade</th>
+              <th scope='col' class='whitespace-nowrap border-b border-theme px-3 py-2.5 text-right text-xs font-semibold uppercase tracking-wider text-theme-muted'>Density (kg/m³)</th>
+              <th scope='col' class='whitespace-nowrap border-b border-theme px-3 py-2.5 text-left text-xs font-semibold uppercase tracking-wider text-theme-muted'>Used for</th>
+            </tr>
+          </thead>
+          <tbody class='divide-y divide-theme'>
+            {GASKET_MATERIALS.map((material) => (
+              <tr class='hover:bg-theme-tertiary'>
+                <th scope='row' class='whitespace-nowrap px-3 py-2 text-left font-semibold text-theme-primary'>{material.name}</th>
+                <td class='whitespace-nowrap px-3 py-2 text-theme-secondary'>{material.standard}</td>
+                <td class='whitespace-nowrap px-3 py-2 text-right font-mono text-theme-secondary'>{fmt(material.density, 0)}</td>
+                <td class='whitespace-nowrap px-3 py-2 text-theme-secondary'>{material.families.map((family) => familyNames[family] ?? family).join(', ')}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- FAQ -->
+    <section class='mt-10' aria-label='Frequently asked questions'>
+      <h2 class='mb-4 text-xl font-bold text-theme-primary'>Frequently Asked Questions</h2>
+      <div class='space-y-3'>
+        {faqs.map((faq) => (
+          <details class='group card open:shadow-md'>
+            <summary class='cursor-pointer list-none px-5 py-3.5 text-sm font-semibold text-theme-secondary marker:hidden group-open:accent-text'>
+              {faq.q}
+              <span class='float-right text-theme-muted transition group-open:rotate-45 group-open:accent-text'>+</span>
+            </summary>
+            <p class='px-5 pb-4 text-sm leading-relaxed text-theme-secondary' set:html={linkify(faq.a)}></p>
+          </details>
+        ))}
+      </div>
+      <p class='mt-4 text-sm text-theme-secondary'>
+        Related flange checks:
+        <a href='/flange-bolt-chart/' class='accent-text font-semibold hover:underline'>Flange Bolt Chart</a> and
+        <a href='/flange-weight-calculator/' class='accent-text font-semibold hover:underline'>Flange Weight Calculator</a>.
+      </p>
+    </section>
+
+    <!-- Internal links -->
+    <section class='mt-12 rounded-xl bg-ink-900 border border-theme p-6 text-theme-primary' aria-label='Related flange tools'>
+      <h2 class='mb-3 text-lg font-bold'>Related Flange Tools</h2>
+      <p class='mb-4 text-sm text-theme-secondary'>
+        Gasket thickness feeds directly into joint stack-up. Check stud diameter, count and length on the
+        <a href='/flange-bolt-chart/' class='accent-text font-semibold hover:underline'>flange bolt chart</a>,
+        total the flanges on the
+        <a href='/flange-weight-calculator/' class='accent-text font-semibold hover:underline'>ASME B16.5 flange weight calculator</a>,
+        and browse dimension tables on the
+        <a href='/flange-weight-chart/' class='accent-text font-semibold hover:underline'>flange weight chart</a>.
+      </p>
+      <div class='grid grid-cols-1 gap-3 text-sm sm:grid-cols-2 lg:grid-cols-4'>
+        <a href='/flange-bolt-chart/' class='rounded-lg bg-ink-800 p-3 transition hover:bg-ink-700'>→ Flange Bolt Chart</a>
+        <a href='/flange-weight-calculator/' class='rounded-lg bg-ink-800 p-3 transition hover:bg-ink-700'>→ Flange Weight Calculator</a>
+        <a href='/flange-weight-chart/' class='rounded-lg bg-ink-800 p-3 transition hover:bg-ink-700'>→ Flange Weight Chart</a>
+        <a href='/flange-shipping-weight-calculator/' class='rounded-lg bg-ink-800 p-3 transition hover:bg-ink-700'>→ Flange Shipping Weight Calculator</a>
+        <a href='/asme-b16-5-flange-dimensions/' class='rounded-lg bg-ink-800 p-3 transition hover:bg-ink-700'>→ ASME B16.5 Dimensions</a>
+        <a href='/request-a-quote/' class='rounded-lg accent-bg p-3 font-semibold transition hover:opacity-90 text-ink-950'>→ Request a Quote</a>
+      </div>
+    </section>
+
+    <!-- Disclaimer -->
+    <p class='mt-8 disclaimer rounded-lg p-4 text-xs leading-relaxed'>
+      <strong>Disclaimer:</strong> Gasket weights are geometric estimates based on the tabulated
+      ASME B16.20 / B16.21 dimensions and nominal material densities. Filler content, winding strip
+      thickness, ring section tolerances and manufacturing variations can shift real weights by a few
+      percent. Verify critical weights with the manufacturer before procurement or lifting planning.
+    </p>
+    <p class='mt-3 text-xs text-theme-muted'>Last updated: 2026-12-22.</p>
+  </div>
+</Base>
+
+<FaqJsonLd items={faqItems} />
+
+<script>
+  import {
+    GASKET_MATERIALS,
+    NON_METALLIC_CLASSES,
+    NON_METALLIC_ROWS,
+    SPIRAL_WOUND_CLASSES,
+    SPIRAL_WOUND_ROWS,
+  } from '../../data/gasket-dimensions';
+  import {
+    computeGasketWeight,
+    toWeightUnit,
+    type GasketSelection,
+    type GasketWeightOk,
+    type WeightUnit,
+  } from '../../lib/gasket-weight-calculations';
+
+  type Family = 'spiral-wound' | 'ring-joint' | 'non-metallic';
+
+  const state: { unit: WeightUnit } = { unit: 'kg' };
+
+  function byId<T extends HTMLElement>(id: string): T | null {
+    return document.getElementById(id) as T | null;
+  }
+
+  function selectEl(id: string): HTMLSelectElement | null {
+    return byId<HTMLSelectElement>(id);
+  }
+
+  function inputEl(id: string): HTMLInputElement | null {
+    return byId<HTMLInputElement>(id);
+  }
+
+  function fmt(value: number, digits = 2): string {
+    return value.toLocaleString('en-US', {
+      minimumFractionDigits: digits,
+      maximumFractionDigits: digits,
+    });
+  }
+
+  function fmtWeight(value: number): string {
+    const digits = value < 0.1 ? 4 : value < 1 ? 3 : value < 100 ? 2 : 1;
+    return fmt(value, digits);
+  }
+
+  function unitLabel(unit: WeightUnit): string {
+    return unit === 'lb' ? 'lb' : 'kg';
+  }
+
+  function setText(id: string, text: string): void {
+    const node = byId(id);
+    if (node) node.textContent = text;
+  }
+
+  function setOptions(
+    select: HTMLSelectElement | null,
+    options: Array<{ value: string; label: string }>,
+    preferred: string
+  ): void {
+    if (!select) return;
+    select.innerHTML = '';
+    for (const item of options) {
+      const option = document.createElement('option');
+      option.value = item.value;
+      option.textContent = item.label;
+      if (item.value === preferred) option.selected = true;
+      select.appendChild(option);
+    }
+    if (options.length > 0 && !options.some((item) => item.value === preferred)) {
+      select.value = options[0].value;
+    }
+  }
+
+  function toggleWrap(id: string, show: boolean): void {
+    const node = byId(id);
+    if (!node) return;
+    node.classList.toggle('hidden', !show);
+  }
+
+  function currentFamily(): Family {
+    const select = selectEl('g-family');
+    const value = select ? select.value : 'spiral-wound';
+    if (value === 'ring-joint' || value === 'non-metallic') return value;
+    return 'spiral-wound';
+  }
+
+  function populateClassOptions(family: Family): void {
+    const select = selectEl('g-class');
+    if (!select) return;
+    const classes = family === 'non-metallic' ? NON_METALLIC_CLASSES : SPIRAL_WOUND_CLASSES;
+    setOptions(
+      select,
+      classes.map((cls) => ({ value: String(cls), label: `Class ${cls}` })),
+      select.value
+    );
+  }
+
+  function populateNpsOptions(family: Family): void {
+    const npsSelect = selectEl('g-nps');
+    const classSelect = selectEl('g-class');
+    if (!npsSelect || !classSelect) return;
+    const cls = Number(classSelect.value);
+    let rows: Array<{ nps: number; npsLabel: string }> = [];
+    if (family === 'spiral-wound') {
+      rows = SPIRAL_WOUND_ROWS.filter((row) => row.pressureClass === cls);
+    } else if (family === 'non-metallic') {
+      const styleSelect = selectEl('g-nm-style');
+      const style = styleSelect ? styleSelect.value : 'FF';
+      rows = NON_METALLIC_ROWS.filter(
+        (row) => row.style === style && row.pressureClass === cls
+      );
+    }
+    const seen = new Set<number>();
+    const options: Array<{ value: string; label: string }> = [];
+    for (const row of rows) {
+      if (seen.has(row.nps)) continue;
+      seen.add(row.nps);
+      options.push({ value: String(row.nps), label: `NPS ${row.npsLabel}` });
+    }
+    setOptions(npsSelect, options, npsSelect.value);
+  }
+
+  function populateMaterialOptions(family: Family): void {
+    const select = selectEl('g-material');
+    if (!select) return;
+    const materials = GASKET_MATERIALS.filter((material) => material.families.includes(family));
+    setOptions(
+      select,
+      materials.map((material) => ({
+        value: material.id,
+        label: `${material.name} — ${material.standard} (${material.density} kg/m³)`,
+      })),
+      select.value
+    );
+  }
+
+  function syncFamily(): void {
+    const family = currentFamily();
+    toggleWrap('wrap-spiral-style', family === 'spiral-wound');
+    toggleWrap('wrap-nm-style', family === 'non-metallic');
+    toggleWrap('wrap-ring', family === 'ring-joint');
+    toggleWrap('wrap-shape', family === 'ring-joint');
+    toggleWrap('wrap-class', family !== 'ring-joint');
+    toggleWrap('wrap-nps', family !== 'ring-joint');
+    toggleWrap('wrap-thickness', family === 'non-metallic');
+    populateMaterialOptions(family);
+    if (family !== 'ring-joint') {
+      populateClassOptions(family);
+      populateNpsOptions(family);
+    }
+  }
+
+  function readSelection():
+    | { ok: true; selection: GasketSelection }
+    | { ok: false; error: string } {
+    const family = currentFamily();
+    const qtyInput = inputEl('g-qty');
+    const qtyRaw = qtyInput ? qtyInput.value.trim() : '';
+    const qty = Number(qtyRaw);
+    if (qtyRaw === '' || !Number.isFinite(qty) || !Number.isInteger(qty) || qty < 1) {
+      return { ok: false, error: 'Enter a whole number of gaskets (1 or more).' };
+    }
+    const materialSelect = selectEl('g-material');
+    const material = materialSelect ? materialSelect.value : '';
+
+    if (family === 'spiral-wound') {
+      const styleSelect = selectEl('g-spiral-style');
+      const classSelect = selectEl('g-class');
+      const npsSelect = selectEl('g-nps');
+      if (!styleSelect || !classSelect || !npsSelect) {
+        return { ok: false, error: 'Spiral wound controls are missing.' };
+      }
+      return {
+        ok: true,
+        selection: {
+          family: 'spiral-wound',
+          style: styleSelect.value,
+          pressureClass: Number(classSelect.value),
+          nps: npsSelect.value,
+          material,
+          quantity: qty,
+          unit: state.unit,
+        },
+      };
+    }
+
+    if (family === 'ring-joint') {
+      const ringSelect = selectEl('g-ring');
+      const shapeSelect = selectEl('g-shape');
+      if (!ringSelect || !shapeSelect) {
+        return { ok: false, error: 'Ring joint controls are missing.' };
+      }
+      return {
+        ok: true,
+        selection: {
+          family: 'ring-joint',
+          ringNo: ringSelect.value,
+          shape: shapeSelect.value,
+          material,
+          quantity: qty,
+          unit: state.unit,
+        },
+      };
+    }
+
+    const styleSelect = selectEl('g-nm-style');
+    const classSelect = selectEl('g-class');
+    const npsSelect = selectEl('g-nps');
+    if (!styleSelect || !classSelect || !npsSelect) {
+      return { ok: false, error: 'Non-metallic controls are missing.' };
+    }
+    const thicknessInput = inputEl('g-thickness');
+    const thicknessRaw = thicknessInput ? thicknessInput.value.trim() : '';
+    let thickness: number | undefined;
+    if (thicknessRaw !== '') {
+      const parsed = Number(thicknessRaw);
+      if (!Number.isFinite(parsed)) {
+        return { ok: false, error: 'Gasket thickness must be a number in mm.' };
+      }
+      thickness = parsed;
+    }
+    return {
+      ok: true,
+      selection: {
+        family: 'non-metallic',
+        style: styleSelect.value,
+        pressureClass: Number(classSelect.value),
+        nps: npsSelect.value,
+        thickness,
+        material,
+        quantity: qty,
+        unit: state.unit,
+      },
+    };
+  }
+
+  function clearOutputs(): void {
+    const ids = [
+      'g-summary',
+      'g-unit-weight',
+      'g-unit-alt',
+      'g-batch-weight',
+      'g-batch-alt',
+      'g-id',
+      'g-od',
+      'g-thick',
+      'g-volume',
+      'g-material',
+    ];
+    for (const id of ids) setText(id, '—');
+    const components = byId('g-components');
+    if (components) components.innerHTML = '';
+  }
+
+  function showError(message: string): void {
+    const box = byId('g-error');
+    if (!box) return;
+    box.textContent = message;
+    box.classList.remove('hidden');
+  }
+
+  function hideError(): void {
+    const box = byId('g-error');
+    if (!box) return;
+    box.classList.add('hidden');
+  }
+
+  function renderResult(result: GasketWeightOk): void {
+    const unit = state.unit;
+    const other: WeightUnit = unit === 'kg' ? 'lb' : 'kg';
+    setText('g-summary', `${result.label} · ${result.material.name} · ${result.quantity} pcs`);
+    setText('g-unit-weight', `${fmtWeight(result.unitWeight)} ${unitLabel(unit)}`);
+    setText(
+      'g-unit-alt',
+      `${fmtWeight(toWeightUnit(result.unitWeightKg, other))} ${unitLabel(other)} per piece`
+    );
+    setText('g-batch-weight', `${fmtWeight(result.batchWeight)} ${unitLabel(unit)}`);
+    setText(
+      'g-batch-alt',
+      `${fmtWeight(toWeightUnit(result.batchWeightKg, other))} ${unitLabel(other)} for ${result.quantity} pcs`
+    );
+    setText('g-id', `${fmt(result.dimensions.innerDiameterMm, 1)} mm`);
+    setText('g-od', `${fmt(result.dimensions.outerDiameterMm, 1)} mm`);
+    setText('g-thick', `${fmt(result.dimensions.thicknessMm, 1)} mm`);
+    setText('g-volume', `${fmt(result.volumeCm3, 2)} cm³`);
+    const components = byId('g-components');
+    if (components) {
+      components.innerHTML = result.components
+        .map((component) => {
+          const weight = toWeightUnit(component.weightKg, unit);
+          return `<li class="flex justify-between gap-3 border-b border-theme py-1"><span class="text-theme-muted">${component.name}</span><span class="font-mono text-theme-secondary">${fmtWeight(weight)} ${unitLabel(unit)}</span></li>`;
+        })
+        .join('');
+    }
+    setText(
+      'g-material',
+      `${result.material.name} (${result.material.standard}) · density ${fmt(result.material.density, 0)} kg/m³`
+    );
+  }
+
+  function render(): void {
+    const read = readSelection();
+    if (!read.ok) {
+      showError(read.error);
+      clearOutputs();
+      return;
+    }
+    const result = computeGasketWeight(read.selection);
+    if (!result.ok) {
+      showError(result.error);
+      clearOutputs();
+      return;
+    }
+    hideError();
+    renderResult(result);
+  }
+
+  function setUnitButtons(): void {
+    const on = 'bg-ink-900 text-theme-primary';
+    const off = 'bg-theme-card text-theme-secondary hover:bg-theme-tertiary';
+    const kg = byId('g-unit-kg');
+    const lb = byId('g-unit-lb');
+    if (kg) {
+      kg.className =
+        'unit-btn flex-1 px-3 py-2 text-sm font-semibold transition ' +
+        (state.unit === 'kg' ? on : off);
+    }
+    if (lb) {
+      lb.className =
+        'unit-btn flex-1 px-3 py-2 text-sm font-semibold transition ' +
+        (state.unit === 'lb' ? on : off);
+    }
+  }
+
+  selectEl('g-family')?.addEventListener('change', () => {
+    syncFamily();
+    render();
+  });
+  selectEl('g-spiral-style')?.addEventListener('change', render);
+  selectEl('g-nm-style')?.addEventListener('change', () => {
+    populateNpsOptions('non-metallic');
+    render();
+  });
+  selectEl('g-class')?.addEventListener('change', () => {
+    const family = currentFamily();
+    if (family !== 'ring-joint') populateNpsOptions(family);
+    render();
+  });
+  selectEl('g-nps')?.addEventListener('change', render);
+  selectEl('g-ring')?.addEventListener('change', render);
+  selectEl('g-shape')?.addEventListener('change', render);
+  selectEl('g-material')?.addEventListener('change', render);
+  inputEl('g-thickness')?.addEventListener('input', render);
+  inputEl('g-qty')?.addEventListener('input', render);
+  byId('g-unit-kg')?.addEventListener('click', () => {
+    if (state.unit === 'kg') return;
+    state.unit = 'kg';
+    setUnitButtons();
+    render();
+  });
+  byId('g-unit-lb')?.addEventListener('click', () => {
+    if (state.unit === 'lb') return;
+    state.unit = 'lb';
+    setUnitButtons();
+    render();
+  });
+
+  setUnitButtons();
+  render();
+</script>
