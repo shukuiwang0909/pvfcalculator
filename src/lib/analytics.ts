@@ -47,6 +47,17 @@
  * validation / range / unsupported spec with the reason in `error_reason`.
  */
 
+import {
+  CLOUDFLARE_BEACON_SRC,
+  CLARITY_SRC,
+  DEFAULT_ANALYTICS_TAGS,
+  GA4_SRC,
+  GTM_SRC,
+  isProductionBuild,
+  loadSiteAnalyticsTags,
+  type SiteAnalyticsTags,
+} from "./site-analytics";
+
 export const CALC_EVENTS = {
   start: "calc_start",
   result: "calc_result",
@@ -103,6 +114,7 @@ interface AnalyticsWindow {
   fetch?: (input: string, init?: Record<string, unknown>) => PromiseLike<unknown> | undefined;
   sessionStorage?: StorageLike;
   __shipsiteEvents?: Array<Record<string, unknown>>;
+  __shipsiteAnalyticsTagsStarted?: boolean;
 }
 
 const RESERVED_START_KEYS = ["calculator", "path", "page_path", "sid", "props", "units", "input_count"];
@@ -385,6 +397,200 @@ function postEvent(body: Record<string, unknown>): void {
     }
   } catch {
     // Measurement must never break the page.
+  }
+}
+
+/* ------------------------------------------------------------------------- *
+ * Production vendor tags (Plausible, Clarity, GA4, GTM, Cloudflare)
+ * ------------------------------------------------------------------------- *
+ * The analytics ids are public (not secrets), so `DEFAULT_ANALYTICS_TAGS` is
+ * always available as a fallback. The stored settings from D1 are still
+ * requested and override the defaults when the API answers; when it reports
+ * `storage_error` the defaults keep `window.plausible` and `window.clarity`
+ * working on the production site.
+ */
+
+const ANALYTICS_TAG_ATTR = "data-shipsite-analytics";
+
+type AnalyticsVendor = "ga4" | "clarity" | "gtm" | "cloudflare" | "plausible";
+
+type VendorQueue = ((...args: unknown[]) => void) & { q?: unknown[] };
+
+function nonEmptyText(value: unknown): string {
+  return typeof value === "string" ? value.trim() : "";
+}
+
+/** True when a script for this vendor (or this exact src) is already present. */
+function hasAnalyticsScript(vendor: AnalyticsVendor, src: string): boolean {
+  try {
+    if (typeof document === "undefined") return true;
+    const scripts = document.getElementsByTagName("script");
+    for (let index = 0; index < scripts.length; index += 1) {
+      const script = scripts.item(index);
+      if (!script) continue;
+      if (script.getAttribute(ANALYTICS_TAG_ATTR) === vendor) return true;
+      const existing = script.getAttribute("src") || script.src || "";
+      if (src && existing === src) return true;
+    }
+  } catch {
+    return false;
+  }
+  return false;
+}
+
+function appendAnalyticsScript(
+  src: string,
+  vendor: AnalyticsVendor,
+  attrs: Record<string, string> = {},
+): void {
+  const url = nonEmptyText(src);
+  if (!url) return;
+  if (typeof document === "undefined" || !document.head) return;
+  if (hasAnalyticsScript(vendor, url)) return;
+  try {
+    const script = document.createElement("script");
+    script.async = true;
+    script.src = url;
+    script.setAttribute(ANALYTICS_TAG_ATTR, vendor);
+    for (const key of Object.keys(attrs)) script.setAttribute(key, attrs[key]);
+    document.head.appendChild(script);
+  } catch {
+    // Analytics must never break rendering.
+  }
+}
+
+/** Queue stub used by the vendor snippets until the real script takes over. */
+function vendorQueueStub(): VendorQueue {
+  function queue(...args: unknown[]): void {
+    const store = queue as VendorQueue;
+    store.q = store.q || [];
+    store.q.push(args);
+  }
+  return queue as VendorQueue;
+}
+
+function loadTagGa4(id: string): void {
+  const ga4 = nonEmptyText(id);
+  if (!ga4) return;
+  const win = getBrowserWindow();
+  if (!win) return;
+  try {
+    // Base.astro configures gtag inline; never configure it a second time.
+    if (typeof win.gtag !== "function") {
+      const dataLayer = win.dataLayer || [];
+      win.dataLayer = dataLayer;
+      const gtag: (...args: unknown[]) => void = (...args: unknown[]) => {
+        dataLayer.push(args);
+      };
+      win.gtag = gtag;
+      gtag("js", new Date());
+      gtag("config", ga4);
+    }
+  } catch {
+    // Fall through to script injection.
+  }
+  appendAnalyticsScript(`${GA4_SRC}?id=${encodeURIComponent(ga4)}`, "ga4");
+}
+
+function loadTagClarity(id: string): void {
+  const clarityId = nonEmptyText(id);
+  if (!clarityId) return;
+  const win = getBrowserWindow();
+  if (!win) return;
+  try {
+    if (typeof win.clarity !== "function") win.clarity = vendorQueueStub();
+  } catch {
+    // Fall through to script injection.
+  }
+  appendAnalyticsScript(`${CLARITY_SRC}/${encodeURIComponent(clarityId)}`, "clarity");
+}
+
+function loadTagPlausible(src: string, domain: string): void {
+  const url = nonEmptyText(src);
+  const site = nonEmptyText(domain);
+  if (!url || !site) return;
+  const win = getBrowserWindow();
+  if (!win) return;
+  try {
+    if (typeof win.plausible !== "function") win.plausible = vendorQueueStub();
+  } catch {
+    // Fall through to script injection.
+  }
+  appendAnalyticsScript(url, "plausible", { "data-domain": site });
+}
+
+function loadTagGtm(id: string): void {
+  const gtm = nonEmptyText(id);
+  if (!gtm) return;
+  const win = getBrowserWindow();
+  if (!win) return;
+  const url = `${GTM_SRC}?id=${encodeURIComponent(gtm)}`;
+  if (hasAnalyticsScript("gtm", url)) return;
+  try {
+    const dataLayer = Array.isArray(win.dataLayer) ? win.dataLayer : (win.dataLayer = []);
+    dataLayer.push({ "gtm.start": Date.now(), event: "gtm.js" });
+  } catch {
+    // Fall through to script injection.
+  }
+  appendAnalyticsScript(url, "gtm");
+}
+
+function loadTagCloudflare(token: string): void {
+  const beaconToken = nonEmptyText(token);
+  if (!beaconToken) return;
+  appendAnalyticsScript(CLOUDFLARE_BEACON_SRC, "cloudflare", {
+    "data-cf-beacon": JSON.stringify({ token: beaconToken }),
+  });
+}
+
+/**
+ * Injects every configured vendor script into <head>. Idempotent: a vendor
+ * script is appended at most once per page, and a vendor that is already
+ * present (e.g. the inline GA4 snippet in Base.astro) is left alone.
+ */
+export function installAnalyticsTags(tags: SiteAnalyticsTags | null | undefined): void {
+  try {
+    if (!tags || typeof tags !== "object") return;
+    loadTagPlausible(tags.plausible?.src ?? "", tags.plausible?.domain ?? "");
+    loadTagGa4(tags.ga4 ?? "");
+    loadTagClarity(tags.clarity ?? "");
+    loadTagGtm(tags.gtm ?? "");
+    loadTagCloudflare(tags.cloudflare ?? "");
+  } catch {
+    // Analytics must never break rendering.
+  }
+}
+
+/**
+ * Production-only entry point. Installs the public default tags synchronously
+ * (so `window.plausible` / `window.clarity` exist even when D1 is unreadable)
+ * and then overlays whatever `/api/_site/settings` returns.
+ */
+export function initSiteAnalytics(): void {
+  try {
+    if (typeof window === "undefined" || typeof document === "undefined") return;
+    if (!isProductionBuild()) return;
+    const win = getBrowserWindow();
+    if (!win || win.__shipsiteAnalyticsTagsStarted) return;
+    win.__shipsiteAnalyticsTagsStarted = true;
+
+    installAnalyticsTags(DEFAULT_ANALYTICS_TAGS);
+
+    try {
+      const stored = loadSiteAnalyticsTags();
+      if (stored && typeof stored.then === "function") {
+        stored.then(
+          (tags) => installAnalyticsTags(tags),
+          () => {
+            // Defaults are already installed.
+          },
+        );
+      }
+    } catch {
+      // Defaults are already installed.
+    }
+  } catch {
+    // Analytics must never break a page.
   }
 }
 
@@ -849,3 +1055,13 @@ export {
   isProductionBuild,
   loadSiteAnalyticsTags,
 } from "./site-analytics";
+
+/*
+ * Base.astro imports this module on every page for `trackPageView()`, so
+ * starting the loader here mounts Plausible, Clarity and the other public tags
+ * site-wide without a layout change. It is a no-op outside production builds,
+ * during SSR and after the first run.
+ */
+if (typeof window !== "undefined") {
+  initSiteAnalytics();
+}
