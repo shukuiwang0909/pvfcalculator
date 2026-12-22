@@ -21,6 +21,8 @@ PVF Calculator provides accurate, browser-based calculators for computing theore
 - [ASME B16.5 Flange Dimensions](https://pvfcalculator.com/asme-b16-5-flange-dimensions/): All pressure classes, all flange types.
 - [ASME B16.9 Fitting Dimensions](https://pvfcalculator.com/asme-b16-9-fitting-dimensions/): Elbows, tees, reducers.
 - [Flange Bolt Chart](https://pvfcalculator.com/flange-bolt-chart/): Bolt count, diameter, and minimum length by flange class and NPS.
+- [Flange Bolt Length Calculator](https://pvfcalculator.com/flange-bolt-length-calculator/): Minimum stud length from ASME B16.5 flange thickness, gasket stack, heavy-hex nut height and 2-thread protrusion — Class 150–2500, NPS 1/2"–24", with quick reference tables.
+- [Gasket Dimensions & Weight Calculator](https://pvfcalculator.com/gasket-dimensions-weight/): ASME B16.20 spiral wound (CG/CGI/CGO/CGI-O), RX/BX ring joint and B16.21 non-metallic gasket dimensions with single-piece and batch weight in kg or lb.
 
 ## Chinese Language Version
 
