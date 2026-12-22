@@ -22,8 +22,13 @@
  * (migrations/0004_site_analytics_config.sql) is used as a compatibility
  * fallback. Missing or incomplete vendors are omitted from analyticsTags.
  *
+ * When D1 is unavailable or neither configuration source can be read, the
+ * route still returns 200 with PUBLIC_FALLBACK_TAGS: the production tag ids
+ * below are public, browser-visible measurement ids (the same values seeded
+ * by migrations/0006_site_analytics_tags_prod_seed.sql), not secrets, so a
+ * storage failure must never silently disable analytics on the live site.
+ *
  *   405  any other method, with an `Allow: GET` header
- *   500  D1 unavailable or neither configuration source can be read
  *
  * Binding: the Pages project's D1 binding (`DB`, database
  * `pvfcalculator-events`), resolved using the same rules as the settings and
@@ -32,6 +37,20 @@
 
 const SETTINGS_KEY = "analyticsTags";
 const CACHE_CONTROL = "public, max-age=60";
+
+/**
+ * Public fallback analytics tags (mirrors migrations/0006_site_analytics_tags_prod_seed.sql).
+ * These are public browser tag ids, not secrets.
+ */
+const PUBLIC_FALLBACK_TAGS: AnalyticsTags = {
+  ga4: "G-PKFFM8ZL3T",
+  clarity: "ztem36rs3x",
+  cloudflare: "1290f712e1cf45e3bce683370c5c30ea",
+  plausible: {
+    src: "https://plausible.shipsolo.io/js/script.js",
+    domain: "pvfcalculator.com",
+  },
+};
 
 interface D1StatementLike {
   bind(...values: unknown[]): D1StatementLike;
@@ -129,8 +148,11 @@ function configResponse(analyticsTags: AnalyticsTags, enabled: EnabledTags): Res
   return jsonResponse({ analyticsTags, enabled }, 200, CACHE_CONTROL);
 }
 
-function emptyResponse(): Response {
-  return configResponse({}, enabledFromTags({}));
+/** Merges stored tags over the public fallback so missing vendors stay enabled. */
+function fallbackResponse(stored: AnalyticsTags = {}): Response {
+  const merged: AnalyticsTags = { ...PUBLIC_FALLBACK_TAGS, ...stored };
+  if (!hasAnyTag(merged)) return configResponse({}, enabledFromTags({}));
+  return configResponse(merged, enabledFromTags(merged));
 }
 
 function responseFromConfigRow(row: ConfigRow): Response {
@@ -144,13 +166,7 @@ function responseFromConfigRow(row: ConfigRow): Response {
   if (plausible && src && domain) analyticsTags.plausible = { src, domain };
   if (cloudflareEnabled && cloudflare) analyticsTags.cloudflare = cloudflare;
 
-  return configResponse(analyticsTags, {
-    cloudflare: cloudflareEnabled,
-    plausible,
-    gtm: false,
-    ga4: false,
-    clarity: false,
-  });
+  return fallbackResponse(analyticsTags);
 }
 
 /** Keeps only the public analytics tag fields the page understands. */
@@ -190,24 +206,21 @@ function parseSettingsTags(value: unknown): AnalyticsTags {
 }
 
 function responseFromSettings(value: unknown): Response {
-  const analyticsTags = parseSettingsTags(value);
-  return configResponse(analyticsTags, enabledFromTags(analyticsTags));
+  const stored = parseSettingsTags(value);
+  return fallbackResponse(stored);
 }
 
 async function handleGet(context: PagesContextLike): Promise<Response> {
   const db = pickD1(context.env);
-  if (!db) return jsonResponse({ error: "storage_unavailable" }, 500);
+  if (!db) return fallbackResponse();
 
-  let settingsReadOk = false;
   try {
     const row = await db
       .prepare("SELECT value FROM site_settings WHERE key = ?")
       .bind(SETTINGS_KEY)
       .first<{ value?: unknown }>();
-    settingsReadOk = true;
-    if (hasAnyTag(parseSettingsTags(row?.value))) {
-      return responseFromSettings(row?.value);
-    }
+    const stored = parseSettingsTags(row?.value);
+    if (hasAnyTag(stored)) return responseFromSettings(row?.value);
   } catch {
     // The compatibility config table below covers a database where the
     // site_settings table has not been migrated yet.
@@ -220,18 +233,20 @@ async function handleGet(context: PagesContextLike): Promise<Response> {
       )
       .first<ConfigRow>();
     if (row) return responseFromConfigRow(row);
-    return emptyResponse();
   } catch {
-    if (settingsReadOk) return emptyResponse();
-    return jsonResponse({ error: "storage_error" }, 500);
+    // Both D1 sources failed; the public fallback below keeps analytics alive.
   }
+
+  // No readable row (or an empty one): fall back to the public tag defaults so
+  // Plausible/Clarity/GA4/Cloudflare keep loading on the live site.
+  return fallbackResponse();
 }
 
 export async function onRequestGet(context: PagesContextLike): Promise<Response> {
   try {
     return await handleGet(context);
   } catch {
-    return jsonResponse({ error: "unexpected_error" }, 500);
+    return fallbackResponse();
   }
 }
 
