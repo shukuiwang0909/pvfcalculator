@@ -1,134 +1,103 @@
 ---
 /**
- * Production-only analytics loader.
+ * Production-only analytics tags, rendered server-side.
  *
- * Base.astro mounts this component only for production builds. The client
- * script also checks NEXT_PUBLIC_BUILD_ENV before reading the stored
- * analyticsTags and appending any vendor script to document.head. The
- * component renders no visible markup.
+ * Plausible, Google Analytics 4 (gtag.js) and Microsoft Clarity <script>
+ * tags are written directly into the page <head> at build time, so headless
+ * browsers and automated checks load them exactly like real visitors (the
+ * previous client-side UA filter meant bots never mounted the tags and the
+ * Shipsite data page read zero visits). No client-side UA gating decides
+ * whether the tags mount.
+ *
+ * The enabled flags and tag ids below mirror the source of truth in
+ * functions/api/_site/analytics-config.ts (seeded by
+ * migrations/0005_site_analytics_tags_prod.sql and
+ * migrations/0006_site_analytics_tags_prod_seed.sql). Setting a vendor's
+ * `enabled` to false removes that vendor's script from the built HTML
+ * entirely — there is nothing for the browser to load.
+ *
+ * Base.astro mounts this component only for production builds
+ * (NEXT_PUBLIC_BUILD_ENV=production). The small client script below no
+ * longer injects anything; it only stubs window.plausible / gtag / clarity
+ * so in-page event reporting keeps working even if a tag is disabled.
  */
+
+const isProduction = import.meta.env.NEXT_PUBLIC_BUILD_ENV === "production";
+
+interface AnalyticsConfig {
+  plausible: { enabled: boolean; src: string; domain: string };
+  ga4: { enabled: boolean; id: string };
+  clarity: { enabled: boolean; id: string };
+  cloudflare: { enabled: boolean; token: string };
+}
+
+// Mirrors PUBLIC_FALLBACK_TAGS in functions/api/_site/analytics-config.ts
+// (public browser tag ids from migrations 0005/0006, not secrets).
+const ANALYTICS: AnalyticsConfig = {
+  plausible: {
+    enabled: true,
+    src: "https://plausible.shipsolo.io/js/script.js",
+    domain: "pvfcalculator.com",
+  },
+  ga4: { enabled: true, id: "G-PKFFM8ZL3T" },
+  clarity: { enabled: true, id: "ztem36rs3x" },
+  cloudflare: { enabled: true, token: "1290f712e1cf45e3bce683370c5c30ea" },
+};
+
+const plausible = isProduction && ANALYTICS.plausible.enabled ? ANALYTICS.plausible : null;
+const ga4 = isProduction && ANALYTICS.ga4.enabled ? ANALYTICS.ga4 : null;
+const clarity = isProduction && ANALYTICS.clarity.enabled ? ANALYTICS.clarity : null;
+const cloudflare = isProduction && ANALYTICS.cloudflare.enabled ? ANALYTICS.cloudflare : null;
+
+const ga4Inline = ga4
+  ? `window.dataLayer = window.dataLayer || [];\nfunction gtag(){dataLayer.push(arguments);}\nwindow.gtag = gtag;\ngtag('js', new Date());\ngtag('config', '${ga4.id}');`
+  : "";
+const clarityInline = clarity
+  ? `(function(c,l,a,r,i,t,y){c[a]=c[a]||function(){(c[a].q=c[a].q||[]).push(arguments)};\nt=l.createElement(r);t.async=1;t.src='https://www.clarity.ms/tag/'+i;\ny=l.getElementsByTagName(r)[0];y.parentNode.insertBefore(t,y);})(window,document,'clarity','script','${clarity.id}');`
+  : "";
 ---
 
-<script>
-  import {
-    CLOUDFLARE_BEACON_SRC,
-    CLARITY_SRC,
-    GA4_SRC,
-    GTM_SRC,
-    loadSiteAnalyticsTags,
-    type SiteAnalyticsTags,
-  } from "../lib/site-analytics";
+{plausible && (
+  <script defer src={plausible.src} data-domain={plausible.domain}></script>
+)}
 
-  type ClarityQueue = ((...args: unknown[]) => void) & { q?: unknown[] };
+{ga4 && (
+  <>
+    <script is:inline set:html={ga4Inline}></script>
+    <script async src={`https://www.googletagmanager.com/gtag/js?id=${ga4.id}`}></script>
+  </>
+)}
 
-  interface AnalyticsWindow extends Window {
-    __shipsiteAnalyticsTagsStarted?: boolean;
-    dataLayer?: unknown[];
-    gtag?: (...args: unknown[]) => void;
-    clarity?: ClarityQueue;
-  }
+{clarity && <script is:inline set:html={clarityInline}></script>}
 
-  type Vendor = "ga4" | "clarity" | "gtm" | "cloudflare" | "plausible";
+{cloudflare && (
+  <script
+    defer
+    src="https://static.cloudflareinsights.com/beacon.min.js"
+    data-cf-beacon={`{"token": "${cloudflare.token}"}`}
+  ></script>
+)}
 
-  function nonEmpty(value: unknown): string {
-    return typeof value === "string" ? value.trim() : "";
-  }
-
-  function hasScript(vendor: Vendor): boolean {
-    const scripts = document.getElementsByTagName("script");
-    for (let index = 0; index < scripts.length; index += 1) {
-      const script = scripts.item(index);
-      if (script && script.getAttribute("data-shipsite-analytics") === vendor) return true;
-    }
-    return false;
-  }
-
-  function appendScript(src: string, vendor: Vendor, attrs: Record<string, string> = {}): void {
-    if (!src || hasScript(vendor)) return;
-    if (!document.head) return;
-
-    const script = document.createElement("script");
-    script.async = true;
-    script.src = src;
-    script.setAttribute("data-shipsite-analytics", vendor);
-    for (const key of Object.keys(attrs)) {
-      script.setAttribute(key, attrs[key]);
-    }
-    document.head.appendChild(script);
-  }
-
-  function loadGa4(id: string): void {
-    const ga4 = nonEmpty(id);
-    if (!ga4) return;
-    const win = window as AnalyticsWindow;
-    const dataLayer = win.dataLayer || [];
-    win.dataLayer = dataLayer;
-    const gtag: (...args: unknown[]) => void = function () {
-      dataLayer.push(arguments);
-    };
-    win.gtag = gtag;
-    gtag("js", new Date());
-    gtag("config", ga4);
-    appendScript(`${GA4_SRC}?id=${encodeURIComponent(ga4)}`, "ga4");
-  }
-
-  function loadClarity(id: string): void {
-    const clarityId = nonEmpty(id);
-    if (!clarityId) return;
-    const win = window as AnalyticsWindow;
-    win.clarity =
-      win.clarity ||
+{isProduction && (
+  <script is:inline>
+    // Event-reporting only: vendor scripts above define window.plausible /
+    // window.gtag / window.clarity. These stubs keep the same globals callable
+    // from page event code when a tag is disabled, without loading anything.
+    window.plausible =
+      window.plausible ||
       function () {
-        const clarity = win.clarity;
-        if (!clarity) return;
-        (clarity.q = clarity.q || []).push(arguments);
+        (window.plausible.q = window.plausible.q || []).push(arguments);
       };
-    appendScript(`${CLARITY_SRC}/${encodeURIComponent(clarityId)}`, "clarity");
-  }
-
-  function loadGtm(id: string): void {
-    const gtm = nonEmpty(id);
-    if (!gtm) return;
-    const win = window as AnalyticsWindow;
-    win.dataLayer = win.dataLayer || [];
-    win.dataLayer.push({ "gtm.start": Date.now(), event: "gtm.js" });
-    appendScript(`${GTM_SRC}?id=${encodeURIComponent(gtm)}`, "gtm");
-  }
-
-  function loadCloudflare(token: string): void {
-    const beaconToken = nonEmpty(token);
-    if (!beaconToken) return;
-    appendScript(CLOUDFLARE_BEACON_SRC, "cloudflare", {
-      "data-cf-beacon": JSON.stringify({ token: beaconToken }),
-    });
-  }
-
-  function loadPlausible(tags: SiteAnalyticsTags): void {
-    const src = nonEmpty(tags.plausible?.src);
-    const domain = nonEmpty(tags.plausible?.domain);
-    if (!src || !domain) return;
-    appendScript(src, "plausible", { "data-domain": domain });
-  }
-
-  function injectAnalyticsTags(analyticsTags: SiteAnalyticsTags): void {
-    loadPlausible(analyticsTags);
-    loadGa4(analyticsTags.ga4 ?? "");
-    loadClarity(analyticsTags.clarity ?? "");
-    loadGtm(analyticsTags.gtm ?? "");
-    loadCloudflare(analyticsTags.cloudflare ?? "");
-  }
-
-  if (import.meta.env.NEXT_PUBLIC_BUILD_ENV === "production") {
-    const win = window as AnalyticsWindow;
-    if (!win.__shipsiteAnalyticsTagsStarted) {
-      win.__shipsiteAnalyticsTagsStarted = true;
-      void loadSiteAnalyticsTags()
-        .then((analyticsTags) => {
-          injectAnalyticsTags(analyticsTags);
-        })
-        .catch(() => {
-          // Measurement must never affect page rendering.
-        });
-    }
-  }
-</script>
+    window.clarity =
+      window.clarity ||
+      function () {
+        (window.clarity.q = window.clarity.q || []).push(arguments);
+      };
+    window.dataLayer = window.dataLayer || [];
+    window.gtag =
+      window.gtag ||
+      function () {
+        window.dataLayer.push(arguments);
+      };
+  </script>
+)}
