@@ -152,12 +152,25 @@ export interface Material {
 }
 
 export const MATERIALS: Material[] = [
-  { id: 'a105',  name: 'Carbon Steel A105',      standard: 'ASTM A105',    density: 7850 },
-  { id: 'f304',  name: 'Stainless F304',          standard: 'ASTM A182',    density: 8000 },
-  { id: 'f316',  name: 'Stainless F316 / F316L',  standard: 'ASTM A182',    density: 7980 },
-  { id: 'f11',   name: 'Alloy Steel F11 (1¼Cr)',  standard: 'ASTM A182',    density: 7820 },
-  { id: 'f22',   name: 'Alloy Steel F22 (2¼Cr)',  standard: 'ASTM A182',    density: 7850 },
-  { id: 'custom', name: 'Custom density',         standard: 'User defined', density: 7850 },
+  { id: 'a105',    name: 'Carbon Steel A105',          standard: 'ASTM A105',    density: 7850 },
+  { id: 'lf2',     name: 'Low-temperature Steel LF2',  standard: 'ASTM A350',    density: 7850 },
+  { id: 'f304',    name: 'Stainless F304 / F304L',     standard: 'ASTM A182',    density: 8000 },
+  { id: 'f316',    name: 'Stainless F316 / F316L',     standard: 'ASTM A182',    density: 7980 },
+  { id:',    name: 'Stainless F321',              standard: 'ASTM A182',    density: 8000 },
+  { id: 'f347',    name: 'Stainless F347',              standard: 'ASTM A182',    density: 8000 },
+  { id: 'f11',     name: 'Alloy Steel F11 (1¼Cr)',      standard: 'ASTM A182',    density: 7820 },
+  { id: 'f22',     name: 'Alloy Steel F22 (2¼Cr)',      standard: 'ASTM A182',    density: 7850 },
+  { id: 'f5',      name: 'Alloy Steel F5 (5Cr)',        standard: 'ASTM A182',    density: 7850 },
+  { id: 'f9',      name: 'Alloy Steel F9 (9Cr)',        standard: 'ASTM A182',    density: 7770 },
+  { id: 'f91',     name: 'Alloy Steel F91 (9Cr-1Mo)',   standard: 'ASTM A182',    density: 7800 },
+  { id: 'f51',     name: 'Duplex F51 / UNS S31803',     standard: 'ASTM A182',    density: 7800 },
+  { id: 'f53',     name: 'Super Duplex F53 / S32750',   standard: 'ASTM A182',    density: 7800 },
+  { id: 'f44',     name: 'Duplex F44 / UNS S31254',     standard: 'ASTM A182',    density: 8000 },
+  { id: 'n08825',  name: 'Incoloy 825 (UNS N08825)',    standard: 'ASTM B564',    density: 8140 },
+  { id: 'n06625',  name: 'Inconel 625 (UNS N06625)',    standard: 'ASTM B564',    density: 8440 },
+  { id: 'n10276',  name: 'Hastelloy C-276 (UNS N10276)', standard: 'ASTM B564',   density: 8890 },
+  { id: 'c70600',  name: 'Copper-Nickel 90/10 (C70600)', standard: 'ASTM B564',   density: 8940 },
+  { id: 'custom',  name: 'Custom density',              standard: 'User defined', density: 7850 },
 ];
 
 /** SO/SW/THD ring thickness: same as WN for 150/300, WN − 3.2 mm for 600+ */
