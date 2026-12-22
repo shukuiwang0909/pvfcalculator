@@ -8,10 +8,11 @@
  *   GET /api/_site/settings         -> { analyticsTags: { ... } }
  *   GET /api/_site/analytics-config -> { analyticsTags: { ... }, enabled: { ... } }
  *
- * No vendor id, token or script URL is embedded here: the layout fetches the
- * stored object at runtime and only loads tags on a production build
- * (NEXT_PUBLIC_BUILD_ENV=production). Plausible's script URL is always read
- * from the stored `analyticsTags.plausible.src`, never written here.
+ * The stored object is still fetched at runtime and tags only load on a
+ * production build (NEXT_PUBLIC_BUILD_ENV=production), but these ids are
+ * public (not secrets): `DEFAULT_ANALYTICS_TAGS` holds the production tags
+ * recorded for this site so a D1 `storage_error` never leaves the page
+ * without Plausible and Clarity. Stored values always win over the defaults.
  */
 
 declare global {
@@ -61,6 +62,22 @@ export const CLARITY_SRC = "https://www.clarity.ms/tag";
  * `loadSiteAnalyticsTags()`; never add vendor ids or script URLs here.
  */
 export const SITE_ANALYTICS: SiteAnalyticsTags = {};
+
+/**
+ * Public production analytics tags for pvfcalculator.com. None of these values
+ * is a secret — they are the ids the page hands to the vendor scripts — so
+ * they double as the fallback when `/api/_site/settings` and
+ * `/api/_site/analytics-config` cannot read D1 (storage_error, 5xx, offline).
+ */
+export const DEFAULT_ANALYTICS_TAGS: SiteAnalyticsTags = {
+  ga4: "G-PKFFM8ZL3T",
+  clarity: "ztem36rs3x",
+  cloudflare: "1290f712e1cf45e3bce683370c5c30ea",
+  plausible: {
+    src: "https://plausible.shipsolo.io/js/script.js",
+    domain: "pvfcalculator.com",
+  },
+};
 
 /**
  * Build-time environment, e.g. "production" on the live site and
@@ -213,13 +230,41 @@ async function readEndpoint(endpoint: string): Promise<SiteAnalyticsTags> {
 }
 
 /**
+ * Completes `primary` with `fallback`: stored values win, missing vendors come
+ * from the fallback so every public tag still loads.
+ */
+export function mergeAnalyticsTags(
+  primary: SiteAnalyticsTags | null | undefined,
+  fallback: SiteAnalyticsTags | null | undefined,
+): SiteAnalyticsTags {
+  const merged: SiteAnalyticsTags = { ...normalizeAnalyticsTags(fallback) };
+  const override = normalizeAnalyticsTags(primary);
+  if (override.cloudflare) merged.cloudflare = override.cloudflare;
+  if (override.plausible) merged.plausible = override.plausible;
+  if (override.gtm) merged.gtm = override.gtm;
+  if (override.ga4) merged.ga4 = override.ga4;
+  if (override.clarity) merged.clarity = override.clarity;
+  return merged;
+}
+
+/**
  * Reads the analyticsTags stored in D1 through the site's own settings API.
- * Falls back to /api/_site/analytics-config when the settings row is absent.
- * Never throws; returns {} when no configuration can be read.
+ * Falls back to /api/_site/analytics-config when the settings row is absent,
+ * and to the public `DEFAULT_ANALYTICS_TAGS` when neither can be read. Never
+ * throws: a D1 `storage_error` still yields usable Plausible/Clarity tags.
  */
 export async function loadSiteAnalyticsTags(): Promise<SiteAnalyticsTags> {
-  const fromSettings = await readEndpoint(SETTINGS_ENDPOINT);
-  if (hasAnalyticsTags(fromSettings)) return fromSettings;
-  const fromConfig = await readEndpoint(ANALYTICS_CONFIG_ENDPOINT);
-  return hasAnalyticsTags(fromConfig) ? fromConfig : fromSettings;
+  let stored: SiteAnalyticsTags = {};
+  try {
+    const fromSettings = await readEndpoint(SETTINGS_ENDPOINT);
+    if (hasAnalyticsTags(fromSettings)) {
+      stored = fromSettings;
+    } else {
+      const fromConfig = await readEndpoint(ANALYTICS_CONFIG_ENDPOINT);
+      if (hasAnalyticsTags(fromConfig)) stored = fromConfig;
+    }
+  } catch {
+    stored = {};
+  }
+  return mergeAnalyticsTags(stored, DEFAULT_ANALYTICS_TAGS);
 }
