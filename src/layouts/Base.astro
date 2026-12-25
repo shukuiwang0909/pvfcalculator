@@ -1,5 +1,6 @@
 ---
 import "../styles/global.css";
+import AnalyticsTags from "../components/AnalyticsTags.astro";
 
 interface Props {
   title: string;
@@ -223,8 +224,9 @@ const siteJsonLd = [
     <meta name="twitter:title" content={title} />
     <meta name="twitter:description" content={description} />
     <meta name="twitter:image" content={ogImage} />
-    <!-- GA4 (not loaded for known bots/crawlers) -->
-    <script defer src="https://plausible.shipsolo.io/js/script.js" data-domain="pvfcalculator.com"></script>
+    <!-- Static production analytics tags: Plausible, GA4 gtag.js, Microsoft Clarity, Cloudflare Web Analytics -->
+    <AnalyticsTags />
+    <!-- GA4 inline initializer (bot-filtered; pairs with the static gtag.js tag when present) -->
     <script is:inline define:vars={{ GA4_ID }}>
       (function() {
         var botRe = /bot|crawler|spider|scraper|headless|phantom|puppeteer|bytespider|gptbot|claudebot|perplexitybot|oai-searchbot|ccbot|facebookexternalhit|curl|wget|python-requests|lighthouse|pingdom|uptime/i;
@@ -233,10 +235,18 @@ const siteJsonLd = [
         window.gtag = function(){ window.dataLayer.push(arguments); };
         window.gtag('js', new Date());
         window.gtag('config', GA4_ID);
-        var s = document.createElement('script');
-        s.async = true;
-        s.src = 'https://www.googletagmanager.com/gtag/js?id=' + GA4_ID;
-        document.head.appendChild(s);
+        var existing = null;
+        try {
+          if (document && typeof document.querySelector === 'function') {
+            existing = document.querySelector('script[src*="googletagmanager.com/gtag/js"]');
+          }
+        } catch (e) {}
+        if (!existing) {
+          var s = document.createElement('script');
+          s.async = true;
+          s.src = 'https://www.googletagmanager.com/gtag/js?id=' + GA4_ID;
+          document.head.appendChild(s);
+        }
       })();
     </script>
     <!-- The site's own page_view measurement remains active on preview too. -->
