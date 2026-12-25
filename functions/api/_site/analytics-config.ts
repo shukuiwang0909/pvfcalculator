@@ -15,18 +15,19 @@
  *          }
  *        }
  *
- * The primary source is the analyticsTags row in site_settings
- * (migrations/0005_site_analytics_tags_prod.sql), the same row read by
- * GET /api/_site/settings. For deployments where that migration has not been
- * applied yet, the singleton row in site_analytics_config
- * (migrations/0004_site_analytics_config.sql) is used as a compatibility
- * fallback. Missing or incomplete vendors are omitted from analyticsTags.
+ * The primary source is the analyticsTags row in site_settings, the same row
+ * read by GET /api/_site/settings. For deployments where that table has not
+ * been created yet, the singleton row in site_analytics_config is used as a
+ * read-only compatibility lookup.
  *
- * When D1 is unavailable or neither configuration source can be read, the
- * route still returns 200 with PUBLIC_FALLBACK_TAGS: the production tag ids
- * below are public, browser-visible measurement ids (the same values seeded
- * by migrations/0006_site_analytics_tags_prod_seed.sql), not secrets, so a
- * storage failure must never silently disable analytics on the live site.
+ * This route only SELECTs: it never INSERTs, UPDATEs, UPSERTs or seeds
+ * site_settings, so stored rows are returned without being overwritten. When
+ * D1 is unavailable, unconfigured, or throws, the route still returns 200 with
+ * PUBLIC_FALLBACK_TAGS: the static public, browser-visible production tag ids
+ * defined in this file (never loaded from migrations), because a storage
+ * failure must never silently disable analytics on the live site. Stored
+ * values win when present; missing vendors use the static fallback so the live
+ * page keeps loading their public ids.
  *
  *   405  any other method, with an `Allow: GET` header
  *
@@ -39,8 +40,9 @@ const SETTINGS_KEY = "analyticsTags";
 const CACHE_CONTROL = "public, max-age=60";
 
 /**
- * Public fallback analytics tags (mirrors migrations/0006_site_analytics_tags_prod_seed.sql).
- * These are public browser tag ids, not secrets.
+ * Static public fallback analytics tags for pvfcalculator.com. These are
+ * public browser tag ids, not secrets, and are served read-only when
+ * site_settings/D1 is missing or throws. They are never written to D1.
  */
 const PUBLIC_FALLBACK_TAGS: AnalyticsTags = {
   ga4: "G-PKFFM8ZL3T",
