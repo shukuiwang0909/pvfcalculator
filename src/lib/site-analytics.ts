@@ -283,6 +283,7 @@ interface AnalyticsGlobalScope {
   plausible?: PlausibleFunction;
   gtag?: GtagFunction;
   clarity?: ClarityFunction;
+  dataLayer?: unknown[];
   window?: AnalyticsGlobalScope;
 }
 
@@ -298,7 +299,8 @@ function normalizeEventName(eventName: unknown): string {
 
 function normalizePropertyValue(value: unknown): AnalyticsPropertyValue | null {
   if (value === null || value === undefined) return null;
-  if (typeof value === "string" || typeof value === "number" || typeof value === "boolean") return value;
+  if (typeof value === "number") return Number.isFinite(value) ? value : null;
+  if (typeof value === "string" || typeof value === "boolean") return value;
   if (typeof value === "object") {
     try {
       const serialized = JSON.stringify(value);
@@ -341,17 +343,33 @@ export function trackPlausibleEvent(eventName: string, properties?: AnalyticsEve
   }
 }
 
-/** Reports an event through GA4 when `window.gtag` is available. */
+/**
+ * Reports an event through GA4 when `window.gtag` is available. When the
+ * inline gtag loader has not run yet but the static GTM/GA4 queue
+ * (`window.dataLayer`) exists, the event is queued there instead so it is not
+ * lost while the script is still loading.
+ */
 export function trackGA4Event(eventName: string, parameters?: AnalyticsEventProperties): void {
   const name = normalizeEventName(eventName);
   if (!name) return;
   const scope = analyticsScope();
+  const params = toVendorProperties(parameters);
   const gtag = scope.gtag;
-  if (typeof gtag !== "function") return;
+  if (typeof gtag === "function") {
+    try {
+      if (params) gtag.call(scope, "event", name, params);
+      else gtag.call(scope, "event", name);
+    } catch {
+      // Analytics must never break page behaviour.
+    }
+    return;
+  }
   try {
-    const params = toVendorProperties(parameters);
-    if (params) gtag.call(scope, "event", name, params);
-    else gtag.call(scope, "event", name);
+    const layer = scope.dataLayer;
+    if (Array.isArray(layer)) {
+      if (params) layer.push({ event: name, ...params });
+      else layer.push({ event: name });
+    }
   } catch {
     // Analytics must never break page behaviour.
   }
