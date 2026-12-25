@@ -55,20 +55,22 @@ const clarityInline = clarity
 ---
 
 {plausible && (
-  <script defer src={plausible.src} data-domain={plausible.domain}></script>
+  <script is:inline defer src={plausible.src} data-domain={plausible.domain} data-shipsite-analytics="plausible"></script>
 )}
 
 {ga4 && (
-  <script is:inline async src={`https://www.googletagmanager.com/gtag/js?id=${ga4.id}`}></script>
+  <script is:inline async src={`https://www.googletagmanager.com/gtag/js?id=${ga4.id}`} data-shipsite-analytics="ga4"></script>
 )}
 
-{clarity && <script is:inline set:html={clarityInline}></script>}
+{clarity && <script is:inline set:html={clarityInline} data-shipsite-analytics="clarity"></script>}
 
 {cloudflare && (
   <script
+    is:inline
     defer
     src="https://static.cloudflareinsights.com/beacon.min.js"
     data-cf-beacon={`{"token": "${cloudflare.token}"}`}
+    data-shipsite-analytics="cloudflare"
   ></script>
 )}
 
