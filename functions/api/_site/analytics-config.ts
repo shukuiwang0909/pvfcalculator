@@ -15,18 +15,17 @@
  *          }
  *        }
  *
- * The primary source is the analyticsTags row in site_settings
- * (migrations/0005_site_analytics_tags_prod.sql), the same row read by
- * GET /api/_site/settings. For deployments where that migration has not been
- * applied yet, the singleton row in site_analytics_config
- * (migrations/0004_site_analytics_config.sql) is used as a compatibility
- * fallback. Missing or incomplete vendors are omitted from analyticsTags.
+ * The primary source is the analyticsTags row in site_settings, the same row
+ * read by GET /api/_site/settings. When that row is present its stored tags
+ * are returned unchanged. For deployments where site_settings has not been
+ * populated yet, the singleton row in site_analytics_config is used as a
+ * compatibility source while still filling vendors it does not store.
  *
  * When D1 is unavailable or neither configuration source can be read, the
  * route still returns 200 with PUBLIC_FALLBACK_TAGS: the production tag ids
- * below are public, browser-visible measurement ids (the same values seeded
- * by migrations/0006_site_analytics_tags_prod_seed.sql), not secrets, so a
+ * below are public, browser-visible measurement ids, not secrets, so a
  * storage failure must never silently disable analytics on the live site.
+ * This route only reads configuration; it never writes or seeds site_settings.
  *
  *   405  any other method, with an `Allow: GET` header
  *
@@ -39,11 +38,13 @@ const SETTINGS_KEY = "analyticsTags";
 const CACHE_CONTROL = "public, max-age=60";
 
 /**
- * Public fallback analytics tags (mirrors migrations/0006_site_analytics_tags_prod_seed.sql).
- * These are public browser tag ids, not secrets.
+ * Public fallback analytics tags for production. These are public browser tag
+ * ids, not secrets, and are only returned when stored settings are unavailable
+ * or unconfigured.
  */
 const PUBLIC_FALLBACK_TAGS: AnalyticsTags = {
   ga4: "G-PKFFM8ZL3T",
+  gtm: "GTM-5Z6JJJP3",
   clarity: "ztem36rs3x",
   cloudflare: "1290f712e1cf45e3bce683370c5c30ea",
   plausible: {
@@ -148,25 +149,32 @@ function configResponse(analyticsTags: AnalyticsTags, enabled: EnabledTags): Res
   return jsonResponse({ analyticsTags, enabled }, 200, CACHE_CONTROL);
 }
 
-/** Merges stored tags over the public fallback so missing vendors stay enabled. */
-function fallbackResponse(stored: AnalyticsTags = {}): Response {
-  const merged: AnalyticsTags = { ...PUBLIC_FALLBACK_TAGS, ...stored };
-  if (!hasAnyTag(merged)) return configResponse({}, enabledFromTags({}));
-  return configResponse(merged, enabledFromTags(merged));
+/** Returns the public production fallback when no stored configuration is readable. */
+function fallbackResponse(): Response {
+  return configResponse(PUBLIC_FALLBACK_TAGS, enabledFromTags(PUBLIC_FALLBACK_TAGS));
 }
 
 function responseFromConfigRow(row: ConfigRow): Response {
   const src = nonEmptyString(row.plausible_src);
   const domain = nonEmptyString(row.plausible_data_domain);
   const cloudflare = nonEmptyString(row.cloudflare_token);
-  const plausible = Boolean(src && domain && isEnabled(row.plausible_enabled));
-  const cloudflareEnabled = Boolean(cloudflare && isEnabled(row.cloudflare_enabled));
-  const analyticsTags: AnalyticsTags = {};
+  const analyticsTags: AnalyticsTags = { ...PUBLIC_FALLBACK_TAGS };
 
-  if (plausible && src && domain) analyticsTags.plausible = { src, domain };
-  if (cloudflareEnabled && cloudflare) analyticsTags.cloudflare = cloudflare;
+  // The compatibility row is authoritative for the two vendors it stores:
+  // keep their stored values when enabled, and omit them when disabled rather
+  // than re-enabling them from the static fallback.
+  if (isEnabled(row.plausible_enabled) && src && domain) {
+    analyticsTags.plausible = { src, domain };
+  } else {
+    delete analyticsTags.plausible;
+  }
+  if (isEnabled(row.cloudflare_enabled) && cloudflare) {
+    analyticsTags.cloudflare = cloudflare;
+  } else {
+    delete analyticsTags.cloudflare;
+  }
 
-  return fallbackResponse(analyticsTags);
+  return configResponse(analyticsTags, enabledFromTags(analyticsTags));
 }
 
 /** Keeps only the public analytics tag fields the page understands. */
@@ -207,7 +215,8 @@ function parseSettingsTags(value: unknown): AnalyticsTags {
 
 function responseFromSettings(value: unknown): Response {
   const stored = parseSettingsTags(value);
-  return fallbackResponse(stored);
+  if (!hasAnyTag(stored)) return fallbackResponse();
+  return configResponse(stored, enabledFromTags(stored));
 }
 
 async function handleGet(context: PagesContextLike): Promise<Response> {
