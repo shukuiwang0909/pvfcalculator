@@ -548,14 +548,14 @@ function loadTagCloudflare(token: string): void {
  * script is appended at most once per page, and a vendor that is already
  * present (e.g. the inline GA4 snippet in Base.astro) is left alone.
  */
-export function installAnalyticsTags(tags: SiteAnalyticsTags | null | undefined): void {
+export function installAnalyticsTags(analyticsTags: SiteAnalyticsTags | null | undefined): void {
   try {
-    if (!tags || typeof tags !== "object") return;
-    loadTagPlausible(tags.plausible?.src ?? "", tags.plausible?.domain ?? "");
-    loadTagGa4(tags.ga4 ?? "");
-    loadTagClarity(tags.clarity ?? "");
-    loadTagGtm(tags.gtm ?? "");
-    loadTagCloudflare(tags.cloudflare ?? "");
+    if (!analyticsTags || typeof analyticsTags !== "object") return;
+    loadTagPlausible(analyticsTags.plausible?.src ?? "", analyticsTags.plausible?.domain ?? "");
+    loadTagGa4(analyticsTags.ga4 ?? "");
+    loadTagClarity(analyticsTags.clarity ?? "");
+    loadTagGtm(analyticsTags.gtm ?? "");
+    loadTagCloudflare(analyticsTags.cloudflare ?? "");
   } catch {
     // Analytics must never break rendering.
   }
@@ -566,7 +566,9 @@ export function installAnalyticsTags(tags: SiteAnalyticsTags | null | undefined)
  * (so `window.plausible` / `window.clarity` exist even when D1 is unreadable)
  * and then overlays whatever `/api/_site/settings` returns.
  */
-export function initSiteAnalytics(): void {
+export function initSiteAnalytics(
+  fallbackTags: SiteAnalyticsTags | null | undefined = DEFAULT_ANALYTICS_TAGS,
+): void {
   try {
     if (typeof window === "undefined" || typeof document === "undefined") return;
     if (!isProductionBuild()) return;
@@ -574,7 +576,9 @@ export function initSiteAnalytics(): void {
     if (!win || win.__shipsiteAnalyticsTagsStarted) return;
     win.__shipsiteAnalyticsTagsStarted = true;
 
-    installAnalyticsTags(DEFAULT_ANALYTICS_TAGS);
+    const analyticsTags =
+      fallbackTags && typeof fallbackTags === "object" ? fallbackTags : DEFAULT_ANALYTICS_TAGS;
+    installAnalyticsTags(analyticsTags);
 
     try {
       const stored = loadSiteAnalyticsTags();

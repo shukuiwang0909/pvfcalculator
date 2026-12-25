@@ -1,103 +1,23 @@
 ---
 /**
- * Production-only analytics tags, rendered server-side.
+ * Production-only analytics loader.
  *
- * Plausible, Google Analytics 4 (gtag.js) and Microsoft Clarity <script>
- * tags are written directly into the page <head> at build time, so headless
- * browsers and automated checks load them exactly like real visitors (the
- * previous client-side UA filter meant bots never mounted the tags and the
- * Shipsite data page read zero visits). No client-side UA gating decides
- * whether the tags mount.
- *
- * The enabled flags and tag ids below mirror the source of truth in
- * functions/api/_site/analytics-config.ts (seeded by
- * migrations/0005_site_analytics_tags_prod.sql and
- * migrations/0006_site_analytics_tags_prod_seed.sql). Setting a vendor's
- * `enabled` to false removes that vendor's script from the built HTML
- * entirely — there is nothing for the browser to load.
- *
- * Base.astro mounts this component only for production builds
- * (NEXT_PUBLIC_BUILD_ENV=production). The small client script below no
- * longer injects anything; it only stubs window.plausible / gtag / clarity
- * so in-page event reporting keeps working even if a tag is disabled.
+ * Public production ids live in src/lib/site-analytics.ts
+ * (`DEFAULT_ANALYTICS_TAGS`) and mirror the settings API. The loader in
+ * src/lib/analytics.ts creates each missing vendor <script> with
+ * document.createElement("script") (skipping an equivalent script already on
+ * the page) and runs only when NEXT_PUBLIC_BUILD_ENV === "production". When
+ * /api/_site/analytics-config is unavailable or empty, those public constants
+ * keep Plausible, Clarity, Cloudflare, GA4 and GTM loading.
  */
-
-const isProduction = import.meta.env.NEXT_PUBLIC_BUILD_ENV === "production";
-
-interface AnalyticsConfig {
-  plausible: { enabled: boolean; src: string; domain: string };
-  ga4: { enabled: boolean; id: string };
-  clarity: { enabled: boolean; id: string };
-  cloudflare: { enabled: boolean; token: string };
-}
-
-// Mirrors PUBLIC_FALLBACK_TAGS in functions/api/_site/analytics-config.ts
-// (public browser tag ids from migrations 0005/0006, not secrets).
-const ANALYTICS: AnalyticsConfig = {
-  plausible: {
-    enabled: true,
-    src: "https://plausible.shipsolo.io/js/script.js",
-    domain: "pvfcalculator.com",
-  },
-  ga4: { enabled: true, id: "G-PKFFM8ZL3T" },
-  clarity: { enabled: true, id: "ztem36rs3x" },
-  cloudflare: { enabled: true, token: "1290f712e1cf45e3bce683370c5c30ea" },
-};
-
-const plausible = isProduction && ANALYTICS.plausible.enabled ? ANALYTICS.plausible : null;
-const ga4 = isProduction && ANALYTICS.ga4.enabled ? ANALYTICS.ga4 : null;
-const clarity = isProduction && ANALYTICS.clarity.enabled ? ANALYTICS.clarity : null;
-const cloudflare = isProduction && ANALYTICS.cloudflare.enabled ? ANALYTICS.cloudflare : null;
-
-const ga4Inline = ga4
-  ? `window.dataLayer = window.dataLayer || [];\nfunction gtag(){dataLayer.push(arguments);}\nwindow.gtag = gtag;\ngtag('js', new Date());\ngtag('config', '${ga4.id}');`
-  : "";
-const clarityInline = clarity
-  ? `(function(c,l,a,r,i,t,y){c[a]=c[a]||function(){(c[a].q=c[a].q||[]).push(arguments)};\nt=l.createElement(r);t.async=1;t.src='https://www.clarity.ms/tag/'+i;\ny=l.getElementsByTagName(r)[0];y.parentNode.insertBefore(t,y);})(window,document,'clarity','script','${clarity.id}');`
-  : "";
 ---
 
-{plausible && (
-  <script defer src={plausible.src} data-domain={plausible.domain}></script>
-)}
+<script>
+  import { initSiteAnalytics } from "../lib/analytics";
+  import { DEFAULT_ANALYTICS_TAGS, isProductionBuild } from "../lib/site-analytics";
 
-{ga4 && (
-  <>
-    <script is:inline set:html={ga4Inline}></script>
-    <script async src={`https://www.googletagmanager.com/gtag/js?id=${ga4.id}`}></script>
-  </>
-)}
-
-{clarity && <script is:inline set:html={clarityInline}></script>}
-
-{cloudflare && (
-  <script
-    defer
-    src="https://static.cloudflareinsights.com/beacon.min.js"
-    data-cf-beacon={`{"token": "${cloudflare.token}"}`}
-  ></script>
-)}
-
-{isProduction && (
-  <script is:inline>
-    // Event-reporting only: vendor scripts above define window.plausible /
-    // window.gtag / window.clarity. These stubs keep the same globals callable
-    // from page event code when a tag is disabled, without loading anything.
-    window.plausible =
-      window.plausible ||
-      function () {
-        (window.plausible.q = window.plausible.q || []).push(arguments);
-      };
-    window.clarity =
-      window.clarity ||
-      function () {
-        (window.clarity.q = window.clarity.q || []).push(arguments);
-      };
-    window.dataLayer = window.dataLayer || [];
-    window.gtag =
-      window.gtag ||
-      function () {
-        window.dataLayer.push(arguments);
-      };
-  </script>
-)}
+  if (isProductionBuild()) {
+    const analyticsTags = DEFAULT_ANALYTICS_TAGS;
+    initSiteAnalytics(analyticsTags);
+  }
+</script>
