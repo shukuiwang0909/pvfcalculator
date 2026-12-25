@@ -38,10 +38,11 @@
  * write fails it still acknowledges the well-formed event with 202 so browser
  * measurement is never blocked by storage trouble.
  *
- * Payments are refused here: purchase, refund, checkout_started and
- * checkout_completed are only ever written by the Worker/webhook itself with
- * "evs_" ids, so this route refuses them with a 400 and stores nothing. A
- * payment the page reports is no payment.
+ * Server-only events are refused here: purchase, refund, paid_task,
+ * checkout_started, checkout_completed, checkout_expired and payment_failed
+ * are only ever written by the Worker/webhook itself with "evs_" ids, so this
+ * route refuses them with a 400 and stores nothing. A payment the page reports
+ * is no payment.
  */
 
 /** Contract event names: lowercase snake_case, 2–40 characters. */
@@ -51,8 +52,11 @@ const EVENT_NAME_PATTERN = /^[a-z][a-z0-9_]{1,39}$/;
 const WORKER_ONLY_NAMES: readonly string[] = [
   "purchase",
   "refund",
+  "paid_task",
   "checkout_started",
   "checkout_completed",
+  "checkout_expired",
+  "payment_failed",
 ];
 
 /** Hard caps so one body can never bloat a row (or the table). */
