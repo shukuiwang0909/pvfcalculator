@@ -54,7 +54,8 @@ import {
   GA4_SRC,
   GTM_SRC,
   isProductionBuild,
-  loadSiteAnalyticsTags,
+  trackGA4Event,
+  trackPlausibleEvent,
   type SiteAnalyticsTags,
 } from "./site-analytics";
 
@@ -403,11 +404,11 @@ function postEvent(body: Record<string, unknown>): void {
 /* ------------------------------------------------------------------------- *
  * Production vendor tags (Plausible, Clarity, GA4, GTM, Cloudflare)
  * ------------------------------------------------------------------------- *
- * The analytics ids are public (not secrets), so `DEFAULT_ANALYTICS_TAGS` is
- * always available as a fallback. The stored settings from D1 are still
- * requested and override the defaults when the API answers; when it reports
- * `storage_error` the defaults keep `window.plausible` and `window.clarity`
- * working on the production site.
+ * The analytics ids are public (not secrets) and are embedded statically in
+ * the production page. `DEFAULT_ANALYTICS_TAGS` mirrors those same values so
+ * `initSiteAnalytics()` can install `window.plausible`, `window.gtag` and
+ * `window.clarity` synchronously without reading `/api/_site/settings` or
+ * `/api/_site/analytics-config`.
  */
 
 const ANALYTICS_TAG_ATTR = "data-shipsite-analytics";
@@ -563,8 +564,10 @@ export function installAnalyticsTags(tags: SiteAnalyticsTags | null | undefined)
 
 /**
  * Production-only entry point. Installs the public default tags synchronously
- * (so `window.plausible` / `window.clarity` exist even when D1 is unreadable)
- * and then overlays whatever `/api/_site/settings` returns.
+ * so `window.plausible`, `window.gtag` and `window.clarity` exist even when
+ * `/api/_site/settings`, `/api/_site/analytics-config` or D1 are unreachable.
+ * The four production tags are also embedded in the page itself; no runtime
+ * settings request is required before events can be reported.
  */
 export function initSiteAnalytics(): void {
   try {
@@ -575,20 +578,6 @@ export function initSiteAnalytics(): void {
     win.__shipsiteAnalyticsTagsStarted = true;
 
     installAnalyticsTags(DEFAULT_ANALYTICS_TAGS);
-
-    try {
-      const stored = loadSiteAnalyticsTags();
-      if (stored && typeof stored.then === "function") {
-        stored.then(
-          (tags) => installAnalyticsTags(tags),
-          () => {
-            // Defaults are already installed.
-          },
-        );
-      }
-    } catch {
-      // Defaults are already installed.
-    }
   } catch {
     // Analytics must never break a page.
   }
@@ -623,23 +612,21 @@ export function trackEvent(name: string, options: TrackEventOptions = {}): void 
 
     // 2. The analytics platforms the page loaded. `page_view` is skipped on
     //    purpose: GA4 and Plausible already count page views themselves.
+    //    Each vendor is dispatched independently through the helpers in
+    //    site-analytics, so a missing or throwing global in one vendor never
+    //    prevents the same event from reaching the others. Nothing here waits
+    //    for `/api/_site/settings` or `/api/_site/analytics-config`.
     if (name !== "page_view") {
+      const platformProps = { ...props, page_path: path };
+      trackGA4Event(name, platformProps);
+      trackPlausibleEvent(name, platformProps);
       try {
-        const platformProps = { ...props, page_path: path };
-        if (typeof win.gtag === "function") {
-          win.gtag("event", name, platformProps);
-        } else if (Array.isArray(win.dataLayer)) {
-          win.dataLayer.push({ event: name, ...platformProps });
-        }
-        if (typeof win.plausible === "function") {
-          win.plausible(name, { props });
-        }
         if (typeof win.clarity === "function") {
           win.clarity("event", name);
           win.clarity("set", "funnel_step", name);
         }
       } catch {
-        // Platform forwarding is best-effort only.
+        // Clarity forwarding is best-effort only.
       }
     }
 
@@ -1046,7 +1033,7 @@ export function createCalcTracker(
   };
 }
 
-/* The layout reads production analyticsTags from D1 through these helpers. */
+/* Compatibility re-exports for pages that still import the public helpers. */
 export type { SiteAnalyticsTags } from "./site-analytics";
 export {
   ANALYTICS_CONFIG_ENDPOINT,
@@ -1058,9 +1045,9 @@ export {
 
 /*
  * Base.astro imports this module on every page for `trackPageView()`, so
- * starting the loader here mounts Plausible, Clarity and the other public tags
- * site-wide without a layout change. It is a no-op outside production builds,
- * during SSR and after the first run.
+ * installing the public tags here keeps Plausible, GA4, Clarity and Cloudflare
+ * available site-wide even when no settings API answers. It is a no-op outside
+ * production builds, during SSR and after the first run.
  */
 if (typeof window !== "undefined") {
   initSiteAnalytics();
