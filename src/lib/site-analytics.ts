@@ -66,6 +66,7 @@ export const SITE_ANALYTICS: SiteAnalyticsTags = {};
  */
 export const DEFAULT_ANALYTICS_TAGS: SiteAnalyticsTags = {
   ga4: "G-PKFFM8ZL3T",
+  gtm: "GTM-5Z6JJJP3",
   clarity: "ztem36rs3x",
   cloudflare: "1290f712e1cf45e3bce683370c5c30ea",
   plausible: {

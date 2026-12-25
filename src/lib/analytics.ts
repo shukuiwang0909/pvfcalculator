@@ -470,20 +470,46 @@ function vendorQueueStub(): VendorQueue {
   return queue as VendorQueue;
 }
 
+/** True when the shared dataLayer already holds a gtag config for this id. */
+function ga4Configured(id: string): boolean {
+  const win = getBrowserWindow();
+  if (!win) return false;
+  try {
+    const layer = win.dataLayer;
+    if (!Array.isArray(layer)) return false;
+    for (let index = 0; index < layer.length; index += 1) {
+      const entry = layer[index] as unknown;
+      if (!entry || typeof entry !== "object") continue;
+      const command = (entry as { [key: number]: unknown })[0];
+      const target = (entry as { [key: number]: unknown })[1];
+      if (command === "config" && target === id) return true;
+    }
+  } catch {
+    return false;
+  }
+  return false;
+}
+
 function loadTagGa4(id: string): void {
   const ga4 = nonEmptyText(id);
   if (!ga4) return;
   const win = getBrowserWindow();
   if (!win) return;
   try {
-    // Base.astro configures gtag inline; never configure it a second time.
-    if (typeof win.gtag !== "function") {
+    let gtag = win.gtag;
+    if (typeof gtag !== "function") {
       const dataLayer = win.dataLayer || [];
       win.dataLayer = dataLayer;
-      const gtag: (...args: unknown[]) => void = (...args: unknown[]) => {
+      gtag = (...args: unknown[]) => {
         dataLayer.push(args);
       };
       win.gtag = gtag;
+    }
+    // Base.astro's inline initializer configures GA4 once for interactive
+    // browsers and skips headless user agents. When the shared dataLayer has
+    // no config for this id yet (headless QA, blocked inline or disabled tag),
+    // configure it here so GA4 still initializes exactly once.
+    if (!ga4Configured(ga4)) {
       gtag("js", new Date());
       gtag("config", ga4);
     }
