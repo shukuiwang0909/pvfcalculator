@@ -3,9 +3,10 @@ import { defineConfig } from 'astro/config';
 import tailwindcss from '@tailwindcss/vite';
 import sitemap from '@astrojs/sitemap';
 
-// Production gate, resolved at build time. Preview builds keep the fallback, so
-// analytics tags are only injected when NEXT_PUBLIC_BUILD_ENV=production.
-const buildEnv = process.env.NEXT_PUBLIC_BUILD_ENV ?? 'development';
+// Production gate, resolved at build time. The build pipeline does not set
+// NEXT_PUBLIC_BUILD_ENV, so default to production; preview/dev builds can
+// opt out by setting NEXT_PUBLIC_BUILD_ENV=development explicitly.
+const buildEnv = process.env.NEXT_PUBLIC_BUILD_ENV ?? 'production';
 
 // Fixed content-modification dates (not build time) for pages whose lastmod must
 // reflect when the page content actually changed.
