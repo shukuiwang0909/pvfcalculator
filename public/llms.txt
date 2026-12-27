@@ -7,6 +7,7 @@ PVF Calculator provides accurate, browser-based calculators for computing theore
 ## Calculators
 
 - [Flange Weight Calculator](https://pvfcalculator.com/flange-weight-calculator/): Weld neck, slip-on, blind, socket weld, threaded — ASME B16.5, Class 150–2500, NPS ½"–24". Uses 3D geometric modeling, not flat-plate approximation.
+- [Blind Flange Weight Calculator](https://pvfcalculator.com/blind-flange-weight-calculator/): ASME B16.5 blind flange single-piece weight in kg or lb plus OD, thickness, bolt circle, bolt count and bolt hole diameter — Class 150–2500, NPS 1/2"–24", with weight and dimensions reference charts.
 - [Pipe Weight Calculator](https://pvfcalculator.com/pipe-weight-calculator/): ASME B36.10M pipe weight per meter and total length. NPS ½"–24", SCH 10–XXS. Carbon steel, stainless, alloy.
 - [Elbow Weight Calculator](https://pvfcalculator.com/elbow-weight-calculator/): ASME B16.9 45° and 90° butt-weld elbows, long radius (1.5D) and short radius (1D).
 - [Tee Weight Calculator](https://pvfcalculator.com/tee-weight-calculator/): ASME B16.9 equal and reducing tees with automatic branch/run size validation.
