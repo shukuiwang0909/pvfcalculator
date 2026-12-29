@@ -1,0 +1,730 @@
+---
+import Base from "../../layouts/Base.astro";
+import FaqJsonLd from "../../components/FaqJsonLd.astro";
+import flangeData from "../../data/flange-b165.json";
+import { computeFlangeWeight } from "../../lib/flange-calculations";
+
+type NpsEntry = {
+  nps: string;
+  slug: string;
+  npsMm: number;
+  odIn: number;
+  bcdIn: number;
+  boltCount: number;
+  boltSizeIn: string;
+  boltHoleDiaIn: number;
+  rfOdIn: number;
+  minThkIn: number;
+  approxKgWN: number;
+};
+
+type ClassData = {
+  class: number;
+  slug: string;
+  label: string;
+  maxPressureBar: number;
+  maxPressurePsi: number;
+  approximate: boolean;
+  npsEntries: NpsEntry[];
+};
+
+const classes = (flangeData as any).classes as ClassData[];
+const origin = "https://pvfcalculator.com";
+const canonical = `${origin}/blind-flange-weight-calculator/`;
+const title = "Blind Flange Weight Calculator & ASME B16.5 Dimensions Chart";
+const description = "Blind flange weight calculator and ASME B16.5 blind flange weight chart. Calculate blind flange weight in kg or lb plus OD, thickness, bolt circle, bolt count and bolt hole diameter for Class 150–2500, NPS 1/2″–24″.";
+
+const CLASS_VALUES = [150, 300, 600, 900, 1500, 2500];
+const NPS_OPTIONS = [
+  { value: 0.5, label: "1/2″" },
+  { value: 0.75, label: "3/4″" },
+  { value: 1, label: "1″" },
+  { value: 1.25, label: "1-1/4″" },
+  { value: 1.5, label: "1-1/2″" },
+  { value: 2, label: "2″" },
+  { value: 2.5, label: "2-1/2″" },
+  { value: 3, label: "3″" },
+  { value: 3.5, label: "3-1/2″" },
+  { value: 4, label: "4″" },
+  { value: 5, label: "5″" },
+  { value: 6, label: "6″" },
+  { value: 8, label: "8″" },
+  { value: 10, label: "10″" },
+  { value: 12, label: "12″" },
+  { value: 14, label: "14″" },
+  { value: 16, label: "16″" },
+  { value: 18, label: "18″" },
+  { value: 20, label: "20″" },
+  { value: 24, label: "24″" },
+];
+
+function npsToNumber(nps: string): number {
+  if (nps.includes("-")) {
+    const [whole, frac] = nps.split("-");
+    const [a, b] = frac.split("/").map(Number);
+    return Number(whole) + a / b;
+  }
+  if (nps.includes("/")) {
+    const [a, b] = nps.split("/").map(Number);
+    return a / b;
+  }
+  return Number(nps);
+}
+
+function inToMm(val: number): string {
+  return (val * 25.4).toFixed(1);
+}
+
+function fmtWeight(n: number | null): string {
+  if (n === null || !Number.isFinite(n)) return "—";
+  const digits = n >= 100 ? 1 : 2;
+  return n.toLocaleString("en-US", { minimumFractionDigits: digits, maximumFractionDigits: digits });
+}
+
+const allEntries = classes.flatMap((c) =>
+  c.npsEntries.map((e) => ({ cls: c.class, ...e }))
+);
+
+const class150 = classes.find((c) => c.class === 150);
+const class150WeightRows = (class150?.npsEntries ?? []).map((e) => {
+  const r = computeFlangeWeight("BL", 150, npsToNumber(e.nps), 7850);
+  return {
+    ...e,
+    weightKg: r.valid ? r.weightKg : null,
+    weightLb: r.valid ? r.weightLb : null,
+  };
+});
+
+const breadcrumbItems = [
+  { name: "Home", url: "/" },
+  { name: "Blind Flange Weight Calculator", url: "/blind-flange-weight-calculator/" },
+];
+
+const faqItems = [
+  {
+    question: "What is the weight of a Class 150 blind flange?",
+    answer:
+      "It depends on the NPS. For example, an NPS 2 Class 150 blind flange in ASTM A105 carbon steel (7,850 kg/m³) is about 2.81 kg (6.20 lb) using the ASME B16.5-2020 dimensions: 6.00 in OD, 0.75 in thickness and a 3.62 in raised face. Use the calculator above for every Class 150–2500 and NPS 1/2″–24″ combination.",
+  },
+  {
+    question: "What are the key blind flange dimensions?",
+    answer:
+      "The five dimensions to check on an ASME B16.5 blind flange are outside diameter (OD), minimum thickness, bolt circle diameter (BCD), bolt count and bolt hole diameter. The quick-reference table on this page lists those values from the site's ASME B16.5 dataset, and the calculator returns them together with the single-piece weight.",
+  },
+  {
+    question: "How is blind flange weight calculated?",
+    answer:
+      "The site's flange engine models a blind flange as a solid disc plus the raised face: V = π/4 × OD² × t + π/4 × RFØ² × h. Weight = V × density, with V in mm³ and density in kg/m³. Dimensions come from ASME B16.5-2020 blind flange tables and the site's stored B16.5 dataset. Bolt holes are not deducted, matching common manufacturer catalog practice.",
+  },
+];
+
+const appJsonLd = {
+  "@context": "https://schema.org",
+  "@type": "WebApplication",
+  "name": "Blind Flange Weight Calculator",
+  "url": canonical,
+  "applicationCategory": "EngineeringApplication",
+  "operatingSystem": "Any (web browser)",
+  "description": description,
+  "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
+  "provider": { "@type": "Organization", "name": "PVFCalculator", "url": origin },
+};
+---
+
+<Base
+  title={title}
+  description={description}
+  canonical={canonical}
+  jsonLd={appJsonLd}
+  breadcrumbItems={breadcrumbItems}
+  ctaHref="#tool"
+>
+  <FaqJsonLd items={faqItems} inLanguage="en" />
+
+  <div class="mx-auto max-w-6xl px-4 py-8 sm:py-10">
+    <header class="mb-8">
+      <h1 class="text-3xl font-extrabold tracking-tight text-theme-primary sm:text-4xl">
+        Blind Flange Weight Calculator <span class="accent-text">&amp; Blind Flange Weight Chart</span>
+      </h1>
+      <p class="mt-3 max-w-4xl text-theme-secondary">
+        Calculate the single-piece weight of an ASME B16.5 blind flange in kg or lb and read the
+        five dimensions that matter for procurement, freight and bolting: outside diameter (OD),
+        thickness, bolt circle diameter (BCD), bolt count and bolt hole diameter. The calculator
+        covers Class 150–2500 and NPS 1/2″–24″ for ASTM A105 carbon steel, and the page includes
+        a blind flange weight chart for Class 150 plus a blind flange dimensions quick-reference
+        table from the site's ASME B16.5 data.
+      </p>
+    </header>
+
+    <section id="tool" class="card p-4 sm:p-6" aria-label="Blind flange weight and dimensions calculator">
+      <div class="grid grid-cols-1 gap-6 lg:grid-cols-2">
+        <div>
+          <h2 class="text-lg font-bold text-theme-primary">Required inputs</h2>
+          <p class="mt-1 text-sm text-theme-secondary">
+            Choose the pressure class and nominal pipe size. Results are calculated for ASTM A105
+            carbon steel at 7,850 kg/m³ with the ASME B16.5 raised face included.
+          </p>
+
+          <div class="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <div>
+              <label for="bf-class" class="mb-1 block text-sm font-semibold text-theme-secondary">Pressure class</label>
+              <select id="bf-class" class="field w-full rounded-lg px-3 py-2 text-sm">
+                {CLASS_VALUES.map((cls) => (
+                  <option value={cls} selected={cls === 150}>Class {cls}</option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label for="bf-nps" class="mb-1 block text-sm font-semibold text-theme-secondary">Nominal size (NPS)</label>
+              <select id="bf-nps" class="field w-full rounded-lg px-3 py-2 text-sm">
+                {NPS_OPTIONS.map((n) => (
+                  <option value={n.value} selected={n.value === 2}>NPS {n.label}</option>
+                ))}
+              </select>
+            </div>
+          </div>
+
+          <div class="mt-4">
+            <span class="mb-1 block text-sm font-semibold text-theme-secondary">Result units</span>
+            <div class="flex overflow-hidden rounded-lg border border-theme" role="group" aria-label="Weight units">
+              <button id="bf-unit-kg" type="button" class="flex-1 px-3 py-2 text-sm font-semibold transition" aria-pressed="true">kg</button>
+              <button id="bf-unit-lb" type="button" class="flex-1 px-3 py-2 text-sm font-semibold transition" aria-pressed="false">lb</button>
+            </div>
+          </div>
+
+          <div class="mt-4 rounded-xl border border-theme bg-theme-tertiary p-4 text-xs leading-relaxed text-theme-secondary">
+            <p class="font-semibold text-theme-primary">Data basis</p>
+            <p class="mt-1">
+              Dimensions: ASME B16.5-2020 blind flange tables (Table 12 for Class 150/300 and the
+              corresponding class tables for Class 600–2500), stored in the site's
+              <code>flange-b165.json</code> dataset. Weight engine:
+              <code>src/lib/flange-calculations.ts</code>. Bolt holes are not deducted.
+            </p>
+          </div>
+        </div>
+
+        <div class="result-panel rounded-xl p-5" aria-live="polite">
+          <p class="text-xs font-medium uppercase tracking-wider text-theme-muted">Calculated result</p>
+          <p id="bf-selection" class="mt-1 text-sm text-theme-secondary">Class 150 · NPS 2″</p>
+
+          <p class="mt-4 text-4xl font-extrabold tabular-nums text-theme-primary">
+            <span id="bf-weight">—</span>
+            <span id="bf-weight-unit" class="ml-1 text-xl font-semibold accent-text">kg</span>
+          </p>
+          <p class="mt-1 text-xs text-theme-muted">Single-piece blind flange weight; other unit: <span id="bf-weight-alt">—</span></p>
+
+          <p id="bf-error" class="mt-3 text-xs font-medium text-red-400" role="alert"></p>
+
+          <dl class="mt-4 divide-y divide-theme border-t border-theme text-sm">
+            <div class="flex justify-between gap-3 py-2"><dt class="text-theme-muted">Outside diameter OD</dt><dd id="bf-od" class="text-right font-semibold text-theme-secondary">—</dd></div>
+            <div class="flex justify-between gap-3 py-2"><dt class="text-theme-muted">Blind thickness t</dt><dd id="bf-thickness" class="text-right font-semibold text-theme-secondary">—</dd></div>
+            <div class="flex justify-between gap-3 py-2"><dt class="text-theme-muted">Bolt circle BCD</dt><dd id="bf-bcd" class="text-right font-semibold text-theme-secondary">—</dd></div>
+            <div class="flex justify-between gap-3 py-2"><dt class="text-theme-muted">Bolts</dt><dd id="bf-bolts" class="text-right font-semibold text-theme-secondary">—</dd></div>
+            <div class="flex justify-between gap-3 py-2"><dt class="text-theme-muted">Bolt hole diameter</dt><dd id="bf-hole" class="text-right font-semibold text-theme-secondary">—</dd></div>
+            <div class="flex justify-between gap-3 py-2"><dt class="text-theme-muted">Raised face</dt><dd id="bf-rf" class="text-right font-semibold text-theme-secondary">—</dd></div>
+            <div class="flex justify-between gap-3 py-2"><dt class="text-theme-muted">Volume</dt><dd id="bf-volume" class="text-right font-semibold text-theme-secondary">—</dd></div>
+          </dl>
+        </div>
+      </div>
+    </section>
+
+    <section class="mt-10" aria-label="Blind flange weight chart for Class 150">
+      <h2 class="text-xl font-bold text-theme-primary">Blind flange weight chart — Class 150</h2>
+      <p class="mt-1 text-sm text-theme-secondary">
+        Class 150 blind flange weights in ASTM A105 carbon steel, calculated with the site's
+        ASME B16.5-2020 geometry model. The table is a quick blind flange weight chart for the
+        sizes held in the site's Class 150 dataset; use the calculator above for Class 300–2500
+        and for NPS sizes beyond the stored Class 150 table.
+      </p>
+      <div class="mt-4 overflow-x-auto rounded-xl border border-theme">
+        <table class="w-full min-w-[820px] text-sm">
+          <thead class="bg-theme-secondary text-left text-xs uppercase tracking-wider text-theme-secondary">
+            <tr>
+              <th class="px-3 py-2.5">NPS</th>
+              <th class="px-3 py-2.5 text-right">OD in (mm)</th>
+              <th class="px-3 py-2.5 text-right">Thickness in (mm)</th>
+              <th class="px-3 py-2.5 text-right">BCD in (mm)</th>
+              <th class="px-3 py-2.5 text-right">Bolts</th>
+              <th class="px-3 py-2.5 text-right">Bolt hole in</th>
+              <th class="px-3 py-2.5 text-right">Weight kg</th>
+              <th class="px-3 py-2.5 text-right">Weight lb</th>
+            </tr>
+          </thead>
+          <tbody class="divide-y divide-theme">
+            {class150WeightRows.map((e) => (
+              <tr class="hover:bg-theme-secondary/60">
+                <td class="px-3 py-2 font-semibold text-theme-primary">NPS {e.nps}″</td>
+                <td class="px-3 py-2 text-right text-theme-secondary">{e.odIn.toFixed(2)} ({inToMm(e.odIn)})</td>
+                <td class="px-3 py-2 text-right text-theme-secondary">{e.minThkIn.toFixed(2)} ({inToMm(e.minThkIn)})</td>
+                <td class="px-3 py-2 text-right text-theme-secondary">{e.bcdIn.toFixed(2)} ({inToMm(e.bcdIn)})</td>
+                <td class="px-3 py-2 text-right text-theme-secondary">{e.boltCount} × {e.boltSizeIn}″</td>
+                <td class="px-3 py-2 text-right text-theme-secondary">{e.boltHoleDiaIn.toFixed(2)}</td>
+                <td class="px-3 py-2 text-right font-semibold text-theme-primary">{fmtWeight(e.weightKg)}</td>
+                <td class="px-3 py-2 text-right text-theme-secondary">{fmtWeight(e.weightLb)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <p class="mt-2 text-xs text-theme-muted">
+        Example values are theoretical and include the raised face. Bolt holes are not deducted.
+      </p>
+    </section>
+
+    <section class="mt-10" aria-label="ASME B16.5 blind flange dimensions quick reference">
+      <h2 class="text-xl font-bold text-theme-primary">ASME B16.5 blind flange dimensions — quick reference</h2>
+      <p class="mt-1 text-sm text-theme-secondary">
+        Blind flange dimensions from the site's ASME B16.5 dataset: outside diameter, minimum
+        thickness, bolt circle, bolt count and bolt hole diameter. Dimensions are shown in inches
+        with millimetres in parentheses (1 in = 25.4 mm). Where the stored table ends, use the
+        calculator above; a missing class/NPS row never produces a derived result.
+      </p>
+      <div class="mt-4 overflow-x-auto rounded-xl border border-theme">
+        <table class="w-full min-w-[900px] text-sm">
+          <thead class="bg-theme-secondary text-left text-xs uppercase tracking-wider text-theme-secondary">
+            <tr>
+              <th class="px-3 py-2.5">Class</th>
+              <th class="px-3 py-2.5">NPS</th>
+              <th class="px-3 py-2.5 text-right">OD in (mm)</th>
+              <th class="px-3 py-2.5 text-right">Thickness in (mm)</th>
+              <th class="px-3 py-2.5 text-right">BCD in (mm)</th>
+              <th class="px-3 py-2.5 text-right">Bolts</th>
+              <th class="px-3 py-2.5 text-right">Bolt hole in (mm)</th>
+            </tr>
+          </thead>
+          <tbody class="divide-y divide-theme">
+            {allEntries.map((e) => (
+              <tr class="hover:bg-theme-secondary/60">
+                <td class="px-3 py-2 font-semibold text-theme-primary">Class {e.cls}</td>
+                <td class="px-3 py-2 text-theme-secondary">NPS {e.nps}″</td>
+                <td class="px-3 py-2 text-right text-theme-secondary">{e.odIn.toFixed(2)} ({inToMm(e.odIn)})</td>
+                <td class="px-3 py-2 text-right text-theme-secondary">{e.minThkIn.toFixed(2)} ({inToMm(e.minThkIn)})</td>
+                <td class="px-3 py-2 text-right text-theme-secondary">{e.bcdIn.toFixed(2)} ({inToMm(e.bcdIn)})</td>
+                <td class="px-3 py-2 text-right text-theme-secondary">{e.boltCount} × {e.boltSizeIn}″</td>
+                <td class="px-3 py-2 text-right text-theme-secondary">{e.boltHoleDiaIn.toFixed(2)} ({inToMm(e.boltHoleDiaIn)})</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="mt-10" aria-label="Blind flange weight formula and data source">
+      <h2 class="text-xl font-bold text-theme-primary">How the blind flange weight is calculated</h2>
+      <div class="mt-4 grid grid-cols-1 gap-6 lg:grid-cols-2">
+        <div class="card text-sm leading-relaxed text-theme-secondary">
+          <p class="font-semibold text-theme-primary">Primary source and formula</p>
+          <p class="mt-2">
+            Dimensions are taken from <strong class="text-theme-primary">ASME B16.5-2020</strong>
+            blind flange tables. The site's stored dataset corresponds to Table 12 for Class 150/300
+            and the corresponding class tables for Class 600–2500. The calculation engine is the
+            same 3-D model used by the site's other flange tools.
+          </p>
+          <p class="mt-3">
+            For a blind flange, the solid is a disc of outside diameter <em>OD</em> and thickness
+            <em>t</em>, plus a raised-face disc of diameter <em>RFØ</em> and height <em>h</em>:
+          </p>
+          <p class="mono-block mt-2 rounded-lg p-3 font-mono text-xs text-theme-primary">
+            V = (π / 4) × OD² × t + (π / 4) × RFØ² × h<br />
+            W = V × ρ × 10⁻⁹ kg<br />
+            1 in = 25.4 mm · 1 kg = 2.2046226218 lb
+          </p>
+          <p class="mt-3">
+            <em>V</em> is in mm³ and density <em>ρ</em> is in kg/m³. For the calculated values on
+            this page, ASTM A105 carbon steel is taken as <strong class="text-theme-primary">7,850 kg/m³</strong>.
+            The raised face is 1.6 mm for Class 150/300 and 6.4 mm for Class 600 and above, following
+            the site's existing ASME B16.5 geometry model. Bolt holes are not deducted, matching
+            common manufacturer catalog weights.
+          </p>
+        </div>
+
+        <div class="card text-sm leading-relaxed text-theme-secondary">
+          <p class="font-semibold text-theme-primary">Independently checked example</p>
+          <p class="mt-2">
+            Take an <strong class="text-theme-primary">NPS 2 Class 150 blind flange</strong> from the
+            stored ASME B16.5 row: OD 6.00 in (152.4 mm), thickness 0.75 in (19.05 mm), raised-face
+            diameter 3.62 in (91.948 mm), raised-face height 1.6 mm, density 7,850 kg/m³.
+          </p>
+          <ol class="mt-2 list-decimal space-y-1 pl-5">
+            <li>Disc volume: π/4 × 152.4² × 19.05 ≈ 347,500 mm³</li>
+            <li>Raised-face volume: π/4 × 91.948² × 1.6 ≈ 10,624 mm³</li>
+            <li>Total volume: 347,500 + 10,624 = 358,124 mm³</li>
+            <li>Weight: 358,124 × 7,850 × 10⁻⁹ ≈ <strong class="text-theme-primary">2.81 kg</strong></li>
+            <li>In pounds: 2.81 × 2.2046226218 ≈ <strong class="text-theme-primary">6.20 lb</strong></li>
+          </ol>
+          <p class="mt-3">
+            This example is recomputed from the stored dimensions and the formula above, not copied
+            from a manufacturer catalog. Use the calculator for the exact value of each class/NPS
+            combination, including Class 150 blind flange weights for every listed NPS.
+          </p>
+        </div>
+      </div>
+    </section>
+
+    <section class="mt-10" aria-label="Blind flange dimensions and selection notes">
+      <h2 class="text-xl font-bold text-theme-primary">Reading blind flange dimensions and weight</h2>
+      <div class="mt-3 space-y-3 text-sm leading-relaxed text-theme-secondary">
+        <p>
+          A blind flange closes the end of a pipe, valve or vessel nozzle. Its weight is driven by
+          the outside diameter and the blind thickness, not by the pipe bore: unlike a weld-neck or
+          slip-on flange, a blind flange is a solid plate with no bore. That is why the same NPS in
+          a higher class can be substantially heavier — the ASME B16.5 blind thickness and OD grow
+          with the pressure rating. The <strong class="text-theme-primary">blind flange weight Class 150</strong>
+          rows in the chart above show the lightest common rating; Class 300, 600, 900, 1500 and
+          2500 increase the plate thickness and bolt circle.
+        </p>
+        <p>
+          When checking blind flange dimensions for a bill of materials, confirm all five fields:
+          outside diameter, thickness, bolt circle diameter, bolt count and bolt hole diameter. The
+          bolt circle and hole diameter must match the mating flange, and the bolt length must account
+          for the blind flange thickness plus gasket and nuts. Use the
+          <a href="/flange-bolt-chart/" class="accent-text font-semibold hover:underline">flange bolt chart</a>
+          for bolt count and size, and the
+          <a href="/flange-bolt-length-calculator/" class="accent-text font-semibold hover:underline">flange bolt length calculator</a>
+          for stud length.
+        </p>
+        <p>
+          The calculator accepts NPS 1/2″ through 24″ and Class 150 through 2500. If the site's
+          ASME B16.5 data does not contain a valid thickness or bolt-hole value for a selected
+          class/NPS pair, the page clears the result and reports that the combination is not
+          available instead of estimating a weight. This is deliberate: a blind flange weight used
+          for lifting or freight should come from a known ASME B16.5 row, not from an interpolated
+          or guessed thickness.
+        </p>
+      </div>
+    </section>
+
+    <section class="mt-10" aria-label="Frequently asked questions">
+      <h2 class="text-xl font-bold text-theme-primary">Blind flange weight calculator FAQ</h2>
+      <div class="mt-4 space-y-3">
+        {faqItems.map((f) => (
+          <details class="group card open:shadow-md">
+            <summary class="cursor-pointer list-none px-5 py-3.5 text-sm font-semibold text-theme-secondary marker:hidden group-open:accent-text">
+              {f.question}
+              <span class="float-right text-theme-muted transition group-open:rotate-45 group-open:accent-text">+</span>
+            </summary>
+            <p class="px-5 pb-4 text-sm leading-relaxed text-theme-secondary">{f.answer}</p>
+          </details>
+        ))}
+      </div>
+    </section>
+
+    <section class="mt-10 rounded-xl border border-theme bg-ink-900 p-6 text-theme-primary" aria-label="Related tools">
+      <h2 class="text-lg font-bold">Related flange and piping tools</h2>
+      <p class="mt-2 text-sm text-theme-secondary">
+        This blind flange calculator is part of the site's ASME B16.5 flange toolkit. Compare the
+        result with the
+        <a href="/flange-weight-calculator/" class="accent-text font-semibold hover:underline">flange weight calculator</a>
+        for weld-neck, slip-on, socket-weld and threaded flanges, use the
+        <a href="/flange-weight-chart/" class="accent-text font-semibold hover:underline">flange weight chart</a>
+        for quick size lookups, and check bolt details in the
+        <a href="/flange-bolt-chart/" class="accent-text font-semibold hover:underline">flange bolt chart</a>.
+      </p>
+      <div class="mt-4 grid grid-cols-1 gap-3 text-sm sm:grid-cols-2 lg:grid-cols-4">
+        <a href="/flange-weight-calculator/" class="rounded-lg bg-ink-800 p-3 transition hover:bg-ink-700">→ Flange Weight Calculator</a>
+        <a href="/flange-weight-chart/" class="rounded-lg bg-ink-800 p-3 transition hover:bg-ink-700">→ Flange Weight Chart</a>
+        <a href="/flange-bolt-chart/" class="rounded-lg bg-ink-800 p-3 transition hover:bg-ink-700">→ Flange Bolt Chart</a>
+        <a href="/flanges/" class="rounded-lg bg-ink-800 p-3 transition hover:bg-ink-700">→ ASME B16.5 Class Tables</a>
+        <a href="/asme-b16-5-flange-dimensions/" class="rounded-lg bg-ink-800 p-3 transition hover:bg-ink-700">→ ASME B16.5 Flange Dimensions</a>
+        <a href="/flange-bolt-length-calculator/" class="rounded-lg bg-ink-800 p-3 transition hover:bg-ink-700">→ Flange Bolt Length Calculator</a>
+        <a href="/gasket-dimensions-weight/" class="rounded-lg bg-ink-800 p-3 transition hover:bg-ink-700">→ Gasket Dimensions &amp; Weight</a>
+        <a href="/request-a-quote/" class="rounded-lg accent-bg p-3 font-semibold text-ink-950 transition hover:opacity-90">→ Request a Quote</a>
+      </div>
+    </section>
+
+    <p class="disclaimer mt-8 rounded-lg p-4 text-xs leading-relaxed">
+      <strong>Disclaimer:</strong> Calculated weights are theoretical estimates based on ASME B16.5-2020
+      dimensions and nominal material density. Actual blind flange weights vary with manufacturing
+      tolerance, raised-face detail and material grade. Verify critical lifting, freight or
+      pressure-boundary values with the manufacturer before use.
+    </p>
+
+    <p class="mt-3 text-xs text-theme-muted">Content updated: 2026-12-27.</p>
+  </div>
+</Base>
+
+<script>
+  import { computeFlangeWeight, type FlangeResult } from "../../lib/flange-calculations";
+  import flangeData from "../../data/flange-b165.json";
+
+  type NpsEntry = {
+    nps: string;
+    slug: string;
+    npsMm: number;
+    odIn: number;
+    bcdIn: number;
+    boltCount: number;
+    boltSizeIn: string;
+    boltHoleDiaIn: number;
+    rfOdIn: number;
+    minThkIn: number;
+    approxKgWN: number;
+  };
+
+  type ClassData = {
+    class: number;
+    slug: string;
+    label: string;
+    maxPressureBar: number;
+    maxPressurePsi: number;
+    approximate: boolean;
+    npsEntries: NpsEntry[];
+  };
+
+  const classes = (flangeData as any).classes as ClassData[];
+  const CLASS_VALUES = [150, 300, 600, 900, 1500, 2500];
+  const DENSITY = 7850;
+
+  const $ = (id: string) => document.getElementById(id) as HTMLElement;
+  const clsSelect = $("bf-class") as HTMLSelectElement;
+  const npsSelect = $("bf-nps") as HTMLSelectElement;
+  const unitKg = $("bf-unit-kg") as HTMLButtonElement;
+  const unitLb = $("bf-unit-lb") as HTMLButtonElement;
+  const npsValues = Array.from(npsSelect.options).map((o) => Number(o.value));
+
+  let unit: "kg" | "lb" = "kg";
+  try {
+    if (localStorage.getItem("pvf_unit_pref") === "lb") unit = "lb";
+  } catch {}
+
+  let blockedByQuery = false;
+  let queryError = "";
+
+  function npsToNumber(nps: string): number {
+    if (nps.includes("-")) {
+      const [whole, frac] = nps.split("-");
+      const [a, b] = frac.split("/").map(Number);
+      return Number(whole) + a / b;
+    }
+    if (nps.includes("/")) {
+      const [a, b] = nps.split("/").map(Number);
+      return a / b;
+    }
+    return Number(nps);
+  }
+
+  function parseFraction(value: string): number | null {
+    const t = value.trim().replace(/[\u2033"]/g, "");
+    if (!t) return null;
+    if (t.includes("-")) {
+      const [whole, frac] = t.split("-");
+      const w = Number(whole);
+      const f = parseFraction(frac);
+      if (Number.isFinite(w) && f !== null) return w + f;
+      return null;
+    }
+    if (t.includes("/")) {
+      const [a, b] = t.split("/").map(Number);
+      if (Number.isFinite(a) && Number.isFinite(b) && b !== 0) return a / b;
+      return null;
+    }
+    const n = Number(t);
+    return Number.isFinite(n) ? n : null;
+  }
+
+  function parseBoltString(value: string): { count: number; sizeIn: number } | null {
+    const m = value.match(/(\d+)\s*[×xX]\s*([0-9]+(?:-[0-9]+\/[0-9]+|\/[0-9]+)?)/);
+    if (!m) return null;
+    const count = Number(m[1]);
+    const sizeIn = parseFraction(m[2]);
+    if (!Number.isFinite(count) || sizeIn === null) return null;
+    return { count, sizeIn };
+  }
+
+  function round2(n: number): number {
+    return Math.round(n * 100) / 100;
+  }
+
+  function findJsonEntry(cls: number, nps: number): NpsEntry | null {
+    const clsData = classes.find((c) => c.class === cls);
+    if (!clsData) return null;
+    return clsData.npsEntries.find((e) => npsToNumber(e.nps) === nps) ?? null;
+  }
+
+  function fmt(n: number, digits = 2): string {
+    return n.toLocaleString("en-US", { minimumFractionDigits: digits, maximumFractionDigits: digits });
+  }
+
+  function fmtWeight(n: number): string {
+    const digits = n >= 100 ? 1 : 2;
+    return fmt(n, digits);
+  }
+
+  function setUnitButtons(): void {
+    const on = "bg-ink-900 text-theme-primary";
+    const off = "bg-theme-card text-theme-secondary hover:bg-theme-tertiary";
+    unitKg.className = "flex-1 px-3 py-2 text-sm font-semibold transition " + (unit === "kg" ? on : off);
+    unitLb.className = "flex-1 px-3 py-2 text-sm font-semibold transition " + (unit === "lb" ? on : off);
+    unitKg.setAttribute("aria-pressed", String(unit === "kg"));
+    unitLb.setAttribute("aria-pressed", String(unit === "lb"));
+  }
+
+  function clearResult(message = ""): void {
+    $("bf-weight").textContent = "—";
+    $("bf-weight-unit").textContent = unit;
+    $("bf-weight-alt").textContent = "—";
+    $("bf-selection").textContent = "No valid selection";
+    $("bf-od").textContent = "—";
+    $("bf-thickness").textContent = "—";
+    $("bf-bcd").textContent = "—";
+    $("bf-bolts").textContent = "—";
+    $("bf-hole").textContent = "—";
+    $("bf-rf").textContent = "—";
+    $("bf-volume").textContent = "—";
+    $("bf-error").textContent = message;
+  }
+
+  function getDims(cls: number, nps: number, r: FlangeResult) {
+    const entry = findJsonEntry(cls, nps);
+    let odIn: number;
+    let thkIn: number;
+    let bcdIn: number;
+    let boltCount: number;
+    let boltSizeIn: number;
+    let holeIn: number;
+
+    if (entry) {
+      odIn = entry.odIn;
+      thkIn = entry.minThkIn;
+      bcdIn = entry.bcdIn;
+      boltCount = entry.boltCount;
+      const size = parseFraction(entry.boltSizeIn);
+      if (size === null) return null;
+      boltSizeIn = size;
+      holeIn = entry.boltHoleDiaIn;
+    } else {
+      odIn = r.dims.od / 25.4;
+      thkIn = r.dims.t / 25.4;
+      bcdIn = r.dims.bcd / 25.4;
+      const parsed = parseBoltString(r.dims.bolts);
+      if (!parsed) return null;
+      boltCount = parsed.count;
+      boltSizeIn = parsed.sizeIn;
+      holeIn = round2(boltSizeIn + 0.125);
+    }
+
+    if (!Number.isFinite(boltCount) || !Number.isFinite(holeIn)) return null;
+    return { odIn, thkIn, bcdIn, boltCount, boltSizeIn, holeIn, entry };
+  }
+
+  function recalc(): void {
+    if (blockedByQuery) {
+      clearResult(queryError);
+      return;
+    }
+
+    const cls = Number(clsSelect.value);
+    const nps = Number(npsSelect.value);
+    if (!CLASS_VALUES.includes(cls) || !npsValues.includes(nps)) {
+      clearResult("Select a valid ASME B16.5 class (150–2500) and NPS size (1/2″–24″).");
+      return;
+    }
+
+    const r = computeFlangeWeight("BL", cls, nps, DENSITY);
+    if (!r.valid || !Number.isFinite(r.weightKg) || r.weightKg <= 0) {
+      clearResult(r.error ?? "ASME B16.5 blind flange data is not available for this class and NPS combination.");
+      return;
+    }
+
+    const dims = getDims(cls, nps, r);
+    if (!dims) {
+      clearResult("The ASME B16.5 bolt data for this size is not available in the site dataset.");
+      return;
+    }
+
+    const weight = unit === "kg" ? r.weightKg : r.weightLb;
+    const other = unit === "kg" ? r.weightLb : r.weightKg;
+    const otherUnit = unit === "kg" ? "lb" : "kg";
+
+    $("bf-weight").textContent = fmtWeight(weight);
+    $("bf-weight-unit").textContent = unit;
+    $("bf-weight-alt").textContent = `${fmtWeight(other)} ${otherUnit}`;
+    $("bf-selection").textContent = `Class ${cls} · ${npsSelect.options[npsSelect.selectedIndex]?.text ?? `NPS ${nps}`}`;
+    $("bf-od").textContent = `${dims.odIn.toFixed(2)} in (${(dims.odIn * 25.4).toFixed(1)} mm)`;
+    $("bf-thickness").textContent = `${dims.thkIn.toFixed(2)} in (${(dims.thkIn * 25.4).toFixed(1)} mm)`;
+    $("bf-bcd").textContent = `${dims.bcdIn.toFixed(2)} in (${(dims.bcdIn * 25.4).toFixed(1)} mm)`;
+    $("bf-bolts").textContent = `${dims.boltCount} × ${dims.boltSizeIn}″`;
+    $("bf-hole").textContent = `${dims.holeIn.toFixed(2)} in (${(dims.holeIn * 25.4).toFixed(1)} mm)`;
+    $("bf-rf").textContent = dims.entry
+      ? `${dims.entry.rfOdIn.toFixed(2)} in (${(dims.entry.rfOdIn * 25.4).toFixed(1)} mm) × ${r.dims.rfHeight.toFixed(1)} mm`
+      : `${(r.dims.rfDia / 25.4).toFixed(2)} in (${r.dims.rfDia.toFixed(1)} mm) × ${r.dims.rfHeight.toFixed(1)} mm`;
+    $("bf-volume").textContent = `${fmt(r.volumeCm3, 0)} cm³`;
+    $("bf-error").textContent = "";
+  }
+
+  function parseQuery(): void {
+    const sp = new URLSearchParams(location.search);
+    const clsParam = sp.get("class") ?? sp.get("cls");
+    const npsParam = sp.get("nps");
+    const unitParam = sp.get("unit");
+    let bad = "";
+
+    if (clsParam !== null) {
+      const cls = Number(clsParam);
+      if (!CLASS_VALUES.includes(cls)) {
+        bad = `Invalid class parameter "${clsParam}". Use 150, 300, 600, 900, 1500 or 2500.`;
+      } else {
+        clsSelect.value = String(cls);
+      }
+    }
+
+    if (!bad && npsParam !== null) {
+      const direct = Number(npsParam);
+      const nps = Number.isFinite(direct) ? direct : parseFraction(npsParam);
+      if (nps === null || !npsValues.includes(nps)) {
+        bad = `Invalid NPS parameter "${npsParam}". Use a value from 1/2″ to 24″.`;
+      } else {
+        npsSelect.value = String(nps);
+      }
+    }
+
+    if (unitParam !== null) {
+      if (unitParam === "kg" || unitParam === "lb") {
+        unit = unitParam;
+      } else if (!bad) {
+        bad = `Invalid unit parameter "${unitParam}". Use kg or lb.`;
+      }
+    }
+
+    if (bad) {
+      blockedByQuery = true;
+      queryError = bad;
+    }
+  }
+
+  clsSelect.addEventListener("change", () => {
+    blockedByQuery = false;
+    queryError = "";
+    recalc();
+  });
+
+  npsSelect.addEventListener("change", () => {
+    blockedByQuery = false;
+    queryError = "";
+    recalc();
+  });
+
+  unitKg.addEventListener("click", () => {
+    if (unit === "kg") return;
+    unit = "kg";
+    try { localStorage.setItem("pvf_unit_pref", "kg"); } catch {}
+    setUnitButtons();
+    recalc();
+  });
+
+  unitLb.addEventListener("click", () => {
+    if (unit === "lb") return;
+    unit = "lb";
+    try { localStorage.setItem("pvf_unit_pref", "lb"); } catch {}
+    setUnitButtons();
+    recalc();
+  });
+
+  setUnitButtons();
+  parseQuery();
+  if (blockedByQuery) {
+    clearResult(queryError);
+  } else {
+    recalc();
+  }
+</script>

@@ -13,6 +13,7 @@ const buildEnv = process.env.NEXT_PUBLIC_BUILD_ENV ?? 'production';
 /** @type {Record<string, string>} */
 const PINNED_LASTMOD = {
   'https://pvfcalculator.com/flange-shipping-weight-calculator/': '2026-12-16',
+  'https://pvfcalculator.com/blind-flange-weight-calculator/': '2026-12-27',
 };
 
 /**
