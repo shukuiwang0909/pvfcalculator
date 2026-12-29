@@ -23,20 +23,17 @@
  *   sid          the visit id when the page sent one (session mode), else ""
  *
  * Responses:
- *   200  one row stored                       { "ok": true, "id": "evt_…" }
- *   202  well-formed event acknowledged when D1 is unavailable/failed
- *        (the endpoint accepts browser events rather than rejecting them)
+ *   200  one row stored                       { "ok": true, "id": "evt_…", "stored": true }
  *   400  invalid JSON, an invalid/Worker-only name, or an oversized body
  *   405  any other method, with an `Allow: POST` header
+ *   500  the D1 insert failed                 { "ok": false, "error": "storage_failed", "stored": false }
+ *   503  no D1 binding (`DB`) is configured   { "ok": false, "error": "storage_unavailable", "stored": false }
  *
  * Binding: the Pages project's D1 binding (binding `DB`, database
- * `pvfcalculator-events`, schema in migrations/0001_shipsite_events.sql). It is
- * configured on the Pages project rather than pinned in wrangler.jsonc, because
- * a placeholder database_id there makes every deployment fail before it ships.
- * This Function looks the binding up at request time and never removes or
- * weakens a D1 binding to make a deploy pass; when no binding is present or a
- * write fails it still acknowledges the well-formed event with 202 so browser
- * measurement is never blocked by storage trouble.
+ * `pvfcalculator-events`, schema in migrations/0001_shipsite_events.sql),
+ * declared in wrangler.jsonc. A missing binding or a failed insert is reported
+ * as a 5xx error rather than silently acknowledged, so storage outages stay
+ * visible instead of dropping first-party events.
  *
  * Payments are refused here: purchase, refund, checkout_started and
  * checkout_completed are only ever written by the Worker/webhook itself with
@@ -108,24 +105,6 @@ function isD1(value: unknown): value is D1Like {
     typeof value === "object" &&
     typeof (value as { prepare?: unknown }).prepare === "function"
   );
-}
-
-/**
- * Finds the project's D1 binding: `DB` first (the name the site's Pages project
- * uses), then any database-like binding name, then any other D1-shaped binding.
- * A D1 binding is the only kind that exposes `prepare()`, so a KV namespace or
- * an R2 bucket is never picked by mistake.
- */
-function pickD1(env: Record<string, unknown> | undefined): D1Like | null {
-  if (!env) return null;
-  if (isD1(env.DB)) return env.DB;
-  const keys = Object.keys(env);
-  const named = keys.find(
-    (key) => /(^|_)(db|d1|database|events)(_|$)/i.test(key) && isD1(env[key]),
-  );
-  if (named) return env[named] as D1Like;
-  const anyD1 = keys.find((key) => isD1(env[key]));
-  return anyD1 ? (env[anyD1] as D1Like) : null;
 }
 
 function sanitizePath(value: unknown): string {
@@ -206,10 +185,9 @@ async function handlePost(context: PagesContextLike): Promise<Response> {
   const occurredAt = new Date().toISOString();
   const id = newEventId();
 
-  const db = pickD1(context.env);
-  if (!db) {
-    // A missing binding must not reject a well-formed browser event.
-    return jsonResponse({ ok: true, id, stored: false }, 202);
+  const db = context.env?.DB;
+  if (!isD1(db)) {
+    return jsonResponse({ ok: false, error: "storage_unavailable", stored: false }, 503);
   }
 
   try {
@@ -220,12 +198,10 @@ async function handlePost(context: PagesContextLike): Promise<Response> {
       .bind(id, name, path, props, occurredAt, sid)
       .run();
   } catch {
-    // D1 trouble (missing table, transient error) still acknowledges the event
-    // so the page's compute/result tracking is never rejected.
-    return jsonResponse({ ok: true, id, stored: false }, 202);
+    return jsonResponse({ ok: false, error: "storage_failed", stored: false }, 500);
   }
 
-  return jsonResponse({ ok: true, id }, 200);
+  return jsonResponse({ ok: true, id, stored: true }, 200);
 }
 
 /** Stored as one row; safe to call with sendBeacon (no response body read). */
@@ -233,8 +209,8 @@ export async function onRequestPost(context: PagesContextLike): Promise<Response
   try {
     return await handlePost(context);
   } catch {
-    // Never reject a well-formed browser event because of an unexpected error.
-    return jsonResponse({ ok: true, stored: false }, 202);
+    // Surface unexpected failures instead of silently acknowledging the event.
+    return jsonResponse({ ok: false, error: "internal_error", stored: false }, 500);
   }
 }
 
