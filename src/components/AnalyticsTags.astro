@@ -97,3 +97,166 @@ const clarityInline = clarity
       };
   </script>
 )}
+
+<script>
+  import { trackTaskComplete, trackTaskStart } from "../lib/site-analytics";
+
+  (function () {
+    if (typeof window === "undefined" || typeof document === "undefined") return;
+
+    const RESULT_SELECTOR = ".result-panel, #result, #results, [id*='result']";
+    const path = window.location && window.location.pathname ? window.location.pathname : "/";
+
+    function isCalculatorPage() {
+      const lower = path.toLowerCase();
+      if (lower.indexOf("calculator") !== -1) return true;
+      if (document.querySelector(RESULT_SELECTOR)) return true;
+      const forms = document.querySelectorAll("form");
+      for (let i = 0; i < forms.length; i += 1) {
+        const marker = `${forms[i].id || ""} ${forms[i].className || ""}`.toLowerCase();
+        if (marker.indexOf("calc") !== -1) return true;
+      }
+      return false;
+    }
+
+    if (!isCalculatorPage()) return;
+
+    function deriveToolId() {
+      const segments = path.split("/").filter(Boolean);
+      const last = segments.length ? segments[segments.length - 1] : "calculator";
+      let id = last
+        .toLowerCase()
+        .replace(/[^a-z0-9_]+/g, "_")
+        .replace(/^_+|_+$/g, "");
+      if (id.slice(-11) === "_calculator") id = id.slice(0, -11);
+      return id || "calculator";
+    }
+
+    const tool = deriveToolId();
+    let userInteracted = false;
+    let active = false;
+    let startedOnce = false;
+    let awaitingResult = false;
+    const observedPanels = new Set();
+
+    function isQuoteForm(target) {
+      try {
+        return !!(
+          target &&
+          typeof target.closest === "function" &&
+          target.closest("#quoteForm")
+        );
+      } catch {
+        return false;
+      }
+    }
+
+    function markInteraction(event) {
+      if (isQuoteForm(event && event.target)) return;
+      userInteracted = true;
+    }
+
+    function startTaskIfNeeded() {
+      if (!userInteracted) return;
+      if (!active) {
+        trackTaskStart({ tool, retry: startedOnce ? true : undefined });
+        startedOnce = true;
+        active = true;
+      }
+      awaitingResult = true;
+    }
+
+    function onValueChange(event) {
+      if (isQuoteForm(event && event.target)) return;
+      startTaskIfNeeded();
+    }
+
+    function completeTask() {
+      if (!active || !awaitingResult) return;
+      trackTaskComplete({ tool, status: "success", success: true });
+      active = false;
+      awaitingResult = false;
+    }
+
+    let panelObserver = null;
+    if (typeof MutationObserver !== "undefined") {
+      panelObserver = new MutationObserver(function (mutations) {
+        for (let i = 0; i < mutations.length; i += 1) {
+          const mutation = mutations[i];
+          if (mutation.type === "childList" && mutation.addedNodes.length > 0) {
+            completeTask();
+            return;
+          }
+          if (mutation.type === "characterData") {
+            completeTask();
+            return;
+          }
+        }
+      });
+    }
+
+    function attachPanel(panel) {
+      if (!panel || observedPanels.has(panel) || !panelObserver) return;
+      observedPanels.add(panel);
+      try {
+        panelObserver.observe(panel, { childList: true, subtree: true, characterData: true });
+      } catch {
+        observedPanels.delete(panel);
+      }
+    }
+
+    function scanPanels() {
+      const panels = document.querySelectorAll(RESULT_SELECTOR);
+      for (let i = 0; i < panels.length; i += 1) attachPanel(panels[i]);
+    }
+
+    document.addEventListener("pointerdown", markInteraction, true);
+    document.addEventListener("mousedown", markInteraction, true);
+    document.addEventListener("touchstart", markInteraction, true);
+    document.addEventListener("keydown", markInteraction, true);
+    document.addEventListener("change", onValueChange, true);
+    document.addEventListener("input", onValueChange, true);
+    document.addEventListener(
+      "click",
+      function (event) {
+        const target = event && event.target;
+        if (!target || typeof target.closest !== "function") return;
+        if (isQuoteForm(target)) return;
+        const control = target.closest("button, [role='button']");
+        if (!control) return;
+        const text = (control.textContent || "").toLowerCase();
+        const isCalculatorControl =
+          control.getAttribute("type") === "submit" ||
+          control.getAttribute("data-calculate") !== null ||
+          text.indexOf("calculat") !== -1 ||
+          text.indexOf("计算") !== -1;
+        if (isCalculatorControl) startTaskIfNeeded();
+      },
+      true,
+    );
+
+    scanPanels();
+
+    if (typeof MutationObserver !== "undefined" && document.body) {
+      const finder = new MutationObserver(function (mutations) {
+        for (let i = 0; i < mutations.length; i += 1) {
+          const added = mutations[i].addedNodes;
+          for (let j = 0; j < added.length; j += 1) {
+            const node = added[j];
+            if (!node || node.nodeType !== 1) continue;
+            if (node.matches && node.matches(RESULT_SELECTOR)) attachPanel(node);
+            if (node.querySelectorAll) {
+              const nested = node.querySelectorAll(RESULT_SELECTOR);
+              for (let k = 0; k < nested.length; k += 1) attachPanel(nested[k]);
+            }
+          }
+        }
+      });
+      try {
+        finder.observe(document.body, { childList: true, subtree: true });
+      } catch {
+        // DOM observation is best-effort only.
+      }
+    }
+  })();
+</script>

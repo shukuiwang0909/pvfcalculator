@@ -412,17 +412,288 @@ export function trackClarityEvent(eventName: string, properties?: AnalyticsEvent
   }
 }
 
+/* -------------------------------------------------------------------------- */
+/* First-party event reporting                                                 */
+/* -------------------------------------------------------------------------- */
+
+export const SITE_EVENTS_ENDPOINT = "/api/_site/events";
+
+const FIRST_PARTY_EVENT_NAME_PATTERN = /^[a-z][a-z0-9_]{1,39}$/;
+const FIRST_PARTY_PROP_KEY_PATTERN = /^[a-z][a-z0-9_]{0,39}$/;
+const FIRST_PARTY_MAX_PROPS = 20;
+const FIRST_PARTY_MAX_PROP_STRING = 120;
+const FIRST_PARTY_MAX_PATH = 512;
+const FIRST_PARTY_MAX_SID = 64;
+
+type FirstPartyFetch = (
+  input: string,
+  init?: Record<string, unknown>,
+) => PromiseLike<unknown> | undefined;
+
+interface FirstPartyBrowserWindow extends AnalyticsGlobalScope {
+  fetch?: FirstPartyFetch;
+  navigator?: { sendBeacon?: (url: string, data?: unknown) => boolean };
+  location?: { pathname?: string };
+}
+
+function getFirstPartyWindow(): FirstPartyBrowserWindow | null {
+  try {
+    const root = globalThis as unknown as { window?: unknown };
+    if (!root.window || typeof root.window !== "object") return null;
+    return root.window as FirstPartyBrowserWindow;
+  } catch {
+    return null;
+  }
+}
+
+function resolveFirstPartyPath(win: FirstPartyBrowserWindow, override?: string): string {
+  const raw =
+    typeof override === "string" && override.trim()
+      ? override.trim()
+      : win.location && typeof win.location.pathname === "string" && win.location.pathname
+        ? win.location.pathname
+        : "/";
+  /* eslint-disable-next-line no-control-regex */
+  const cleaned = raw.replace(/[\u0000-\u001f\u007f]/g, "").slice(0, FIRST_PARTY_MAX_PATH);
+  return cleaned || "/";
+}
+
+function toFirstPartyProperties(
+  properties?: AnalyticsEventProperties,
+): Record<string, string | number | boolean> {
+  const output: Record<string, string | number | boolean> = {};
+  if (!properties || typeof properties !== "object" || Array.isArray(properties)) return output;
+
+  let kept = 0;
+  for (const [rawKey, rawValue] of Object.entries(properties)) {
+    if (kept >= FIRST_PARTY_MAX_PROPS) break;
+    const key = normalizeEventName(rawKey);
+    if (!FIRST_PARTY_PROP_KEY_PATTERN.test(key)) continue;
+
+    if (typeof rawValue === "string") {
+      const trimmed = rawValue.trim();
+      if (!trimmed) continue;
+      output[key] = trimmed.slice(0, FIRST_PARTY_MAX_PROP_STRING);
+    } else if (typeof rawValue === "number") {
+      if (!Number.isFinite(rawValue)) continue;
+      output[key] = rawValue;
+    } else if (typeof rawValue === "boolean") {
+      output[key] = rawValue;
+    } else {
+      continue;
+    }
+    kept += 1;
+  }
+  return output;
+}
+
+export interface SiteEventOptions {
+  /** Page path override; defaults to window.location.pathname. */
+  path?: string;
+  /** Visit id when the site measures by session; empty otherwise. */
+  sid?: string;
+}
+
+function postFirstPartyEvent(
+  name: string,
+  properties?: AnalyticsEventProperties,
+  options?: SiteEventOptions,
+): void {
+  if (!FIRST_PARTY_EVENT_NAME_PATTERN.test(name)) return;
+  const win = getFirstPartyWindow();
+  if (!win) return;
+
+  let payload = "";
+  try {
+    const body = {
+      name,
+      path: resolveFirstPartyPath(win, options?.path),
+      props: toFirstPartyProperties(properties),
+      sid: typeof options?.sid === "string" ? options.sid.trim().slice(0, FIRST_PARTY_MAX_SID) : "",
+    };
+    payload = JSON.stringify(body);
+  } catch {
+    return;
+  }
+  if (!payload) return;
+
+  try {
+    if (typeof win.fetch === "function") {
+      const result = win.fetch(SITE_EVENTS_ENDPOINT, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: payload,
+        keepalive: true,
+        credentials: "same-origin",
+      });
+      if (result && typeof result.then === "function") {
+        result.then(undefined, () => {
+          // Network failure: nothing to do, and nothing to retry.
+        });
+      }
+      return;
+    }
+  } catch {
+    // Fall through to sendBeacon.
+  }
+
+  try {
+    const nav = win.navigator;
+    if (nav && typeof nav.sendBeacon === "function") {
+      const BlobCtor = (globalThis as unknown as {
+        Blob?: new (parts: unknown[], options?: { type?: string }) => unknown;
+      }).Blob;
+      const data =
+        typeof BlobCtor === "function"
+          ? new BlobCtor([payload], { type: "application/json" })
+          : payload;
+      nav.sendBeacon(SITE_EVENTS_ENDPOINT, data);
+    }
+  } catch {
+    // Measurement must never break the page.
+  }
+}
+
 /**
- * Reports one event to every configured vendor. Each vendor call is guarded so
- * missing globals (preview builds, blocked scripts, disabled tags) are no-ops.
+ * Reports one event to every configured vendor and to this site's first-party
+ * endpoint. Each vendor call is guarded so missing globals (preview builds,
+ * blocked scripts, disabled tags) are no-ops.
  */
-export function trackEvent(eventName: string, properties?: AnalyticsEventProperties): void {
+export function trackEvent(
+  eventName: string,
+  properties?: AnalyticsEventProperties,
+  options?: SiteEventOptions,
+): void {
   const name = normalizeEventName(eventName);
   if (!name) return;
   trackPlausibleEvent(name, properties);
   trackGA4Event(name, properties);
   trackClarityEvent(name, properties);
+  postFirstPartyEvent(name, properties, options);
 }
+
+export interface TaskEventInput {
+  /** Tool/calculator identifier, e.g. "flange_weight". */
+  tool?: string;
+  /** Compatibility alias for the calculator identifier. */
+  calculator?: string;
+  tool_id?: string;
+  path?: string;
+  page_path?: string;
+  props?: AnalyticsEventProperties;
+  sid?: string;
+  status?: string;
+  success?: boolean;
+  reason?: string;
+  value?: number | null;
+  unit?: string;
+  retry?: boolean;
+  [key: string]: unknown;
+}
+
+export type TaskEventSource = string | TaskEventInput;
+
+interface NormalizedTaskInput {
+  tool: string;
+  path?: string;
+  sid?: string;
+  raw: TaskEventInput;
+  baseProps: AnalyticsEventProperties;
+}
+
+function normalizeTaskTool(value: unknown): string {
+  if (typeof value !== "string") return "calculator";
+  const normalized = value
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9_]+/g, "_")
+    .replace(/^_+|_+$/g, "");
+  return normalized ? normalized.slice(0, 80) : "calculator";
+}
+
+function normalizeTaskSource(input: TaskEventSource): NormalizedTaskInput {
+  const raw: TaskEventInput = typeof input === "string" ? { tool: input } : (input ?? {});
+  const tool = normalizeTaskTool(raw.tool ?? raw.calculator ?? raw.tool_id);
+  const path =
+    typeof raw.path === "string" && raw.path.trim()
+      ? raw.path.trim()
+      : typeof raw.page_path === "string" && raw.page_path.trim()
+        ? raw.page_path.trim()
+        : undefined;
+  const baseProps: AnalyticsEventProperties =
+    raw.props && typeof raw.props === "object" && !Array.isArray(raw.props)
+      ? { ...raw.props }
+      : {};
+  return {
+    tool,
+    path,
+    sid: typeof raw.sid === "string" ? raw.sid : undefined,
+    raw,
+    baseProps,
+  };
+}
+
+function buildTaskProps(normalized: NormalizedTaskInput): AnalyticsEventProperties {
+  const { tool, raw, baseProps } = normalized;
+  const calculator =
+    typeof baseProps.calculator === "string" && baseProps.calculator.trim()
+      ? baseProps.calculator.trim()
+      : tool;
+  const props: AnalyticsEventProperties = { ...baseProps, tool, calculator };
+  if (raw.retry === true) props.retry = true;
+  return props;
+}
+
+/** Emits task_start when a visitor begins a calculator task. */
+export function trackTaskStart(input: TaskEventSource): void {
+  const normalized = normalizeTaskSource(input);
+  const props = buildTaskProps(normalized);
+  trackEvent("task_start", props, { path: normalized.path, sid: normalized.sid });
+}
+
+/** Emits task_complete with status/success fields when a calculator finishes. */
+export function trackTaskComplete(input: TaskEventSource): void {
+  const normalized = normalizeTaskSource(input);
+  const raw = normalized.raw;
+  const props = buildTaskProps(normalized);
+  const failed = raw.status === "error" || raw.success === false;
+  const status = failed ? "error" : "success";
+  props.status = status;
+  props.success = status === "success";
+
+  if (failed) {
+    const reason =
+      typeof raw.reason === "string" && raw.reason.trim() ? raw.reason.trim() : "unknown_error";
+    props.reason = reason;
+    if (props.error_reason === undefined) props.error_reason = reason;
+  } else {
+    if (typeof raw.value === "number" && Number.isFinite(raw.value)) props.value = raw.value;
+    if (typeof raw.unit === "string" && raw.unit.trim()) props.unit = raw.unit.trim();
+  }
+
+  trackEvent("task_complete", props, { path: normalized.path, sid: normalized.sid });
+}
+
+/** Emits task_error for a failed calculator task with a short reason code. */
+export function trackTaskError(input: TaskEventSource): void {
+  const normalized = normalizeTaskSource(input);
+  const props = buildTaskProps(normalized);
+  const reason =
+    typeof normalized.raw.reason === "string" && normalized.raw.reason.trim()
+      ? normalized.raw.reason.trim()
+      : "unknown_error";
+  props.status = "error";
+  props.success = false;
+  props.reason = reason;
+  if (props.error_reason === undefined) props.error_reason = reason;
+  trackEvent("task_error", props, { path: normalized.path, sid: normalized.sid });
+}
+
+export const trackToolStart = trackTaskStart;
+export const trackToolComplete = trackTaskComplete;
+export const trackToolError = trackTaskError;
+export const emitTaskStart = trackTaskStart;
+export const emitTaskComplete = trackTaskComplete;
 
 export const trackPlausible = trackPlausibleEvent;
 export const trackGA4 = trackGA4Event;
