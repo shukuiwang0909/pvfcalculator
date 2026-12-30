@@ -5,56 +5,24 @@
 //   preview    : NEXT_PUBLIC_BUILD_ENV=development (or unset) -> no third-party analytics scripts
 //
 // D1 (POST /api/_site/events -> table shipsite_events)
-//   The D1 binding (binding `DB`, database `pvfcalculator-events`) is declared
-//   below as an active `d1_databases` entry. The `database_id` key is INTENTIONALLY
-//   ABSENT from this file: no placeholder id (such as
-//   "00000000-0000-0000-0000-000000000000") is ever committed, because an
-//   unresolved id makes every deployment fail before it ships.
+//   The D1 binding is NOT declared in this file: a d1_databases entry missing a
+//   database_id fails Cloudflare Pages' own committed-file config validation
+//   and breaks every production build. Instead, the binding (binding `DB`,
+//   database `pvfcalculator-events`) is attached to the Cloudflare Pages
+//   project in its dashboard/settings — a project-level binding requires no
+//   code-side config and passes validation.
 //
-//   The real UUID is injected by the Shipsite release pipeline at deploy time
-//   using the site's Cloudflare connection — it runs `npx wrangler d1 list` to
-//   discover the real database_id of `pvfcalculator-events` (creating the
-//   database with `npx wrangler d1 create pvfcalculator-events` if it does not
-//   exist), then applies migrations/0001-0006 to both environments:
+//   Remote D1 migrations (schema lives in migrations/, applied to both environments):
 //     npx wrangler d1 migrations apply pvfcalculator-events --remote --env preview
 //     npx wrangler d1 migrations apply pvfcalculator-events --remote
-//   and injects the discovered `database_id` into `d1_databases[0]` before
-//   deploying. If the Cloudflare connection is unavailable, the pipeline stops
-//   and asks the owner to confirm the connection; no id is invented.
 //
-//   After injection the entry reads:
-//     "d1_databases": [
-//       {
-//         "binding": "DB",
-//         "database_name": "pvfcalculator-events",
-//         "database_id": "<real-uuid-injected-by-shipsite-pipeline>",
-//         "migrations_dir": "migrations"
-//       }
-//     ]
 //   functions/api/_site/events.ts resolves the `DB` binding at request time, so
-//   POST /api/_site/events writes rows to shipsite_events once this binding is
-//   live. The schema is not dropped with it: migrations/0001_shipsite_events.sql
-//   is still applied to the same database.
-//
-// Remote D1 migrations (schema lives in migrations/, applied to both environments)
-//   npx wrangler d1 migrations apply pvfcalculator-events --remote --env preview
-//   npx wrangler d1 migrations apply pvfcalculator-events --remote
-//
-// The schema is add-only; the 90-day cleanup stays a separate, explicit step.
+//   POST /api/_site/events writes rows to shipsite_events once the binding is
+//   live on the Pages project. The schema is add-only; the 90-day cleanup
+//   stays a separate, explicit step.
 {
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "pvfcalculator",
   "compatibility_date": "2025-01-01",
-  "pages_build_output_dir": "dist",
-  // database_id is omitted on purpose: the Shipsite release pipeline injects the
-  // real UUID it discovers via the site's Cloudflare connection
-  // (`npx wrangler d1 list`, or `npx wrangler d1 create pvfcalculator-events`
-  // when missing) right before deploying. Never commit a placeholder id here.
-  "d1_databases": [
-    {
-      "binding": "DB",
-      "database_name": "pvfcalculator-events",
-      "migrations_dir": "migrations"
-    }
-  ]
+  "pages_build_output_dir": "dist"
 }
