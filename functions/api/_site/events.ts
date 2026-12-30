@@ -247,7 +247,6 @@ export async function onRequestPost(context: PagesContextLike): Promise<Response
     return jsonResponse({ ok: true, stored: false }, 202);
   }
 }
-}
 
 /** Every other method is refused with 405 + `Allow: POST`. */
 export async function onRequest(context: PagesContextLike): Promise<Response> {
