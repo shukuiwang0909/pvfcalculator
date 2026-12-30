@@ -24,19 +24,24 @@
  *
  * Responses:
  *   200  one row stored                       { "ok": true, "id": "evt_…" }
- *   202  well-formed event acknowledged when D1 is unavailable/failed
- *        (the endpoint accepts browser events rather than rejecting them)
+ *   202  well-formed event acknowledged when D1 is bound but a write fails
+ *        (transient storage trouble never rejects a browser event)
  *   400  invalid JSON, an invalid/Worker-only name, or an oversized body
  *   405  any other method, with an `Allow: POST` header
+ *   500  the D1 binding `DB` is not configured on the Pages project — a clear,
+ *        diagnosable server error naming the missing binding, so a window
+ *        where the real database_id was not injected is visible instead of
+ *        silently acking events with stored:false.
  *
  * Binding: the Pages project's D1 binding (binding `DB`, database
  * `pvfcalculator-events`, schema in migrations/0001_shipsite_events.sql). It is
- * configured on the Pages project rather than pinned in wrangler.jsonc, because
- * a placeholder database_id there makes every deployment fail before it ships.
- * This Function looks the binding up at request time and never removes or
- * weakens a D1 binding to make a deploy pass; when no binding is present or a
- * write fails it still acknowledges the well-formed event with 202 so browser
- * measurement is never blocked by storage trouble.
+ * declared in wrangler.jsonc (d1_databases[0], binding `DB`) with the real
+ * database_id injected by the Shipsite release pipeline. This Function looks
+ * the binding up at request time and never removes or weakens a D1 binding to
+ * make a deploy pass; when the binding is missing it returns a 500 naming the
+ * missing `DB` binding, and when a bound write fails it still acknowledges the
+ * well-formed event with 202 so browser measurement is never blocked by
+ * transient storage trouble.
  *
  * Payments are refused here: purchase, refund, checkout_started and
  * checkout_completed are only ever written by the Worker/webhook itself with
@@ -208,8 +213,13 @@ async function handlePost(context: PagesContextLike): Promise<Response> {
 
   const db = pickD1(context.env);
   if (!db) {
-    // A missing binding must not reject a well-formed browser event.
-    return jsonResponse({ ok: true, id, stored: false }, 202);
+    // The D1 binding `DB` (wrangler.jsonc d1_databases[0]) is not live. This
+    // is a server-side configuration failure, not a client problem: report it
+    // explicitly so the window without an injected database_id is diagnosable.
+    return jsonResponse(
+      { error: "d1_binding_missing", binding: "DB", database_name: "pvfcalculator-events" },
+      500,
+    );
   }
 
   try {
