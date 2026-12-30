@@ -647,10 +647,8 @@ export function trackEvent(name: string, options: TrackEventOptions = {}): void 
       trackGA4Event(name, platformProps);
       trackPlausibleEvent(name, platformProps);
       try {
-        if (typeof win.clarity === "function") {
-          win.clarity("event", name);
-          win.clarity("set", "funnel_step", name);
-        }
+        win.clarity?.("event", name);
+        win.clarity?.("set", "funnel_step", name);
       } catch {
         // Clarity forwarding is best-effort only.
       }
