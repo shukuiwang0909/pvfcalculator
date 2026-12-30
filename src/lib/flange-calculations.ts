@@ -9,11 +9,15 @@
  *       − cylinder(bore, L)                     — bore through hub
  *       + raised face annulus (rfDia, h)
  *
- *   Slip On / Socket Weld / Threaded (SO / SW / THD):
+ *   Slip On / Socket Weld / Threaded / Lap Joint (SO / SW / THD / LJ):
  *     V = disc(OD, bore, t)                     — flange ring
  *       + cylinder(X, L = max(0, Y − t))        — straight hub
  *       − cylinder(bore, L)
  *       + raised face annulus
+ *
+ *   Lap Joint (LJ) uses the same B16.5 Table 9 hub geometry as SO/SW/THD but
+ *   with the loose-flange bore equal to the pipe outside diameter (ASME
+ *   B16.5), which is larger than the threaded slip-on bore.
  *
  *   Blind (BL):
  *     V = disc(OD, tBl) + raised face disc (rfDia, h)
@@ -30,7 +34,7 @@ import {
   npsIndex,
 } from '../data/flange-dimensions';
 
-export type FlangeType = 'WN' | 'SO' | 'BL' | 'SW' | 'THD';
+export type FlangeType = 'WN' | 'SO' | 'BL' | 'SW' | 'THD' | 'LJ';
 
 export const FLANGE_TYPES: { id: FlangeType; name: string; desc: string }[] = [
   { id: 'WN',  name: 'Weld Neck',     desc: 'Tapered hub, butt-weld end' },
@@ -38,6 +42,7 @@ export const FLANGE_TYPES: { id: FlangeType; name: string; desc: string }[] = [
   { id: 'BL',  name: 'Blind',         desc: 'Solid disk, bolts over open end' },
   { id: 'SW',  name: 'Socket Weld',   desc: 'Straight hub, socket fillet weld' },
   { id: 'THD', name: 'Threaded',      desc: 'Straight hub, threaded bore' },
+  { id: 'LJ',  name: 'Lap Joint',     desc: 'Loose flange, bore equals pipe OD (use with stub end)' },
 ];
 
 const PI = Math.PI;
@@ -233,7 +238,9 @@ export function computeFlangeWeight(
     ringMm3 = discVolume(od, 0, t);
     faceMm3 = discVolume(rfDia, 0, rfH);
   } else {
-    bore = npsInfo.stdBore;
+    // LJ loose flanges per ASME B16.5 use the pipe OD as bore; all other
+    // hubbed types use the standard-wall pipe bore from NPS_LIST.
+    bore = type === 'LJ' ? npsInfo.pipeOd : npsInfo.stdBore;
     t = soThickness(cls, cd.tWn[idx]);
     x = cd.x[idx];
     y = cd.y[idx];
