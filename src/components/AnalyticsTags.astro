@@ -22,7 +22,13 @@
  * so in-page event reporting keeps working even if a tag is disabled.
  */
 
-const isProduction = import.meta.env.NEXT_PUBLIC_BUILD_ENV === "production";
+import { isProductionBuild } from "../lib/site-analytics";
+
+// Production gate resolved at build time: the Vite define (and the shared
+// helper, which also honors __SITE_BUILD_ENV__) must both agree that this is
+// a production build before any vendor script (including Clarity) is emitted.
+const isProduction =
+  import.meta.env.NEXT_PUBLIC_BUILD_ENV === "production" && isProductionBuild();
 
 interface AnalyticsConfig {
   plausible: { enabled: boolean; src: string; domain: string };
