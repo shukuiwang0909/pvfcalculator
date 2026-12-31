@@ -1,0 +1,518 @@
+---
+import Base from '../layouts/Base.astro';
+const title = "Bolt Circle Calculator (PCD) — ASME B16.5 Flange Bolt Circle Diameter";
+const description = "Free bolt circle calculator: ASME B16.5 bolt circle diameter (PCD) by NPS and pressure class (Class 150–2500), or enter a custom bolt circle diameter and bolt count to get the adjacent bolt-hole centre distance. Millimetre / inch output.";
+const canonical = "https://pvfcalculator.com/bolt-circle-calculator/";
+
+const faqs = [
+  {
+    q: "What is a bolt circle (PCD)?",
+    a: "The bolt circle — also called the pitch circle diameter (PCD) — is the diameter of the imaginary circle that passes through the centre of every bolt hole on a flange. It is a decoded dimensional value published directly in the ASME B16.5 flange tables (e.g. NPS 4 Class 150: 190.5 mm / 7.5 in, 8 bolt holes). The PCD is not calculated; it is looked up, and the adjacent-hole spacing is then derived from it."
+  },
+  {
+    q: "How is the distance between adjacent bolt holes calculated?",
+    a: "Adjacent bolt-hole centre distance (the chord) = BCD × sin(π / n), where n is the number of bolt holes. For example, NPS 4 Class 150: BCD 190.5 mm with 8 bolts → chord = 190.5 × sin(22.5°) = 72.90 mm (2.870 in). The chord is measured between hole CENTRES; for edge-to-edge clearance you must subtract one bolt-hole diameter."
+  },
+  {
+    q: "Which ASME B16.5 tables are the bolt circle values from?",
+    a: "ASME B16.5-2020, 'Pipe Flanges and Flanged Fittings': Table 8 (Class 150), Table 9 (Class 300), Table 10 (Class 600), Table 12 (Class 900), Table 14 (Class 1500) and Table 17 (Class 2500), 'Bolt Circle Diameter' column. The standard publishes inch and metric columns that are exact × 25.4 conversions of each other. Sizes the standard does not define (e.g. NPS 3-1/2 Class 900, NPS 14+ Class 2500) return no result rather than an invented value."
+  },
+  {
+    q: "What units does this calculator support?",
+    a: "Millimetres and inches, switched with the unit toggle. The BCD is stored in inches and converted to millimetres by the exact factor 1 in = 25.4 mm; the chord is converted the same way. No rounding is introduced by the unit switch itself."
+  },
+  {
+    q: "Is the chord distance the same as bolt spacing on the bolt chart?",
+    a: "The chord is the straight-line centre-to-centre distance between neighbouring holes. For evenly spaced holes on a circle it equals the arc pitch only for a large number of holes; for 4-bolt flanges the chord is BCD × sin(45°) ≈ 0.707 × BCD while the arc pitch is 0.785 × BCD. This calculator always reports the true chord."
+  },
+  {
+    q: "Why does NPS 3-1/2 Class 900 show no result?",
+    a: "Because ASME B16.5 does not define that size/class combination — there is no flange in Table 12 at NPS 3-1/2. The calculator never interpolates or guesses a dimension: if the standard does not publish the value, no derived result is shown."
+  }
+];
+
+const faqJsonLd = {
+  "@context": "https://schema.org",
+  "@type": "FAQPage",
+  "mainEntity": faqs.map((f) => ({
+    "@type": "Question",
+    "name": f.q,
+    "acceptedAnswer": { "@type": "Answer", "text": f.a }
+  }))
+};
+
+const appJsonLd = {
+  "@context": "https://schema.org",
+  "@type": "WebApplication",
+  "name": "Bolt Circle Calculator (PCD) — ASME B16.5",
+  "url": canonical,
+  "applicationCategory": "EngineeringApplication",
+  "operatingSystem": "Any (web browser)",
+  "description": description,
+  "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
+  "provider": { "@type": "Organization", "name": "pvfcalculator.com", "url": "https://pvfcalculator.com/" }
+};
+
+const breadcrumbItems = [
+  { name: "Home", url: "/" },
+  { name: "Bolt Circle Calculator", url: "/bolt-circle-calculator/" },
+];
+---
+<Base title={title} description={description} canonical={canonical} jsonLd={[faqJsonLd, appJsonLd]} breadcrumbItems={breadcrumbItems} ctaHref="#tool">
+  <div class="mx-auto max-w-6xl px-4 py-8 sm:py-10">
+    <!-- Hero -->
+    <div class="mb-8">
+      <h1 class="text-3xl font-extrabold tracking-tight text-theme-primary sm:text-4xl">
+        Bolt Circle Calculator <span class="accent-text">(PCD, ASME B16.5)</span>
+      </h1>
+      <p class="mt-3 max-w-3xl text-theme-secondary">
+        Find the bolt circle diameter (PCD) of an ASME B16.5 flange from its NPS and pressure class,
+        or enter a custom bolt circle diameter and bolt count to get the adjacent bolt-hole centre
+        distance (chord). All flange values are decoded from <strong>ASME B16.5-2020</strong> Tables
+        8/9/10/12/14/17 — never interpolated or guessed. Switch between millimetres and inches at any time.
+      </p>
+    </div>
+
+    <!-- Tool -->
+    <section id="tool" class="card p-4 sm:p-6" aria-label="Bolt circle calculator tool">
+      <!-- Mode selector -->
+      <fieldset class="mb-5">
+        <legend class="sr-only">Calculation mode</legend>
+        <div class="flex overflow-hidden rounded-lg border border-theme" role="group" aria-label="Calculation mode">
+          <button id="modeStandard" type="button" class="mode-btn flex-1 px-3 py-2 text-sm font-semibold transition">Flange lookup (NPS + Class)</button>
+          <button id="modeCustom" type="button" class="mode-btn flex-1 px-3 py-2 text-sm font-semibold transition">Custom bolt circle</button>
+        </div>
+      </fieldset>
+
+      <!-- Standard mode inputs -->
+      <div id="standardInputs" class="grid grid-cols-1 gap-4 sm:grid-cols-2">
+        <div>
+          <label for="bcCls" class="mb-1 block text-sm font-semibold text-theme-secondary">Pressure Class</label>
+          <select id="bcCls" class="field w-full rounded-lg px-3 py-2 text-sm">
+            <option value="150" selected>Class 150</option>
+            <option value="300">Class 300</option>
+            <option value="600">Class 600</option>
+            <option value="900">Class 900</option>
+            <option value="1500">Class 1500</option>
+            <option value="2500">Class 2500</option>
+          </select>
+        </div>
+        <div>
+          <label for="bcNps" class="mb-1 block text-sm font-semibold text-theme-secondary">Nominal Size (NPS)</label>
+          <select id="bcNps" class="field w-full rounded-lg px-3 py-2 text-sm"></select>
+          <p id="npsUnavailable" class="mt-1 hidden text-xs text-red-500">This size is not defined for the selected class in ASME B16.5.</p>
+        </div>
+      </div>
+
+      <!-- Custom mode inputs -->
+      <div id="customInputs" class="hidden grid grid-cols-1 gap-4 sm:grid-cols-3">
+        <div>
+          <label for="bcDia" class="mb-1 block text-sm font-semibold text-theme-secondary">Bolt circle diameter</label>
+          <input id="bcDia" type="number" min="0" step="any" inputmode="decimal"
+            class="field w-full rounded-lg px-3 py-2 text-sm" placeholder="e.g. 190.5" />
+        </div>
+        <div>
+          <label for="bcCount" class="mb-1 block text-sm font-semibold text-theme-secondary">Number of bolt holes</label>
+          <input id="bcCount" type="number" min="2" max="128" step="1" inputmode="numeric"
+            class="field w-full rounded-lg px-3 py-2 text-sm" placeholder="e.g. 8" />
+        </div>
+        <div>
+          <label class="mb-1 block text-sm font-semibold text-theme-secondary">Input diameter unit</label>
+          <div class="flex overflow-hidden rounded-lg border border-theme" role="group" aria-label="Input diameter unit">
+            <button id="inUnitMm" type="button" class="in-unit-btn flex-1 px-3 py-2 text-sm font-semibold transition">mm</button>
+            <button id="inUnitIn" type="button" class="in-unit-btn flex-1 px-3 py-2 text-sm font-semibold transition">inch</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Unit toggle -->
+      <div class="mt-4 flex items-center gap-3">
+        <span class="text-sm font-semibold text-theme-secondary">Result units</span>
+        <div class="flex overflow-hidden rounded-lg border border-theme" role="group" aria-label="Result unit system">
+          <button id="unitMm" type="button" class="unit-btn px-4 py-2 text-sm font-semibold transition">mm</button>
+          <button id="unitIn" type="button" class="unit-btn px-4 py-2 text-sm font-semibold transition">inch</button>
+        </div>
+      </div>
+
+      <!-- Results -->
+      <div class="mt-6 grid grid-cols-1 gap-4 lg:grid-cols-2">
+        <div class="result-panel rounded-xl p-5">
+          <p class="text-xs font-medium uppercase tracking-wider text-theme-muted">Bolt Circle Diameter (PCD)</p>
+          <p class="mt-2 text-4xl font-extrabold tabular-nums">
+            <span id="bcdValue">–</span>
+            <span class="ml-1 text-xl font-semibold accent-text" id="bcdUnit">mm</span>
+          </p>
+          <p class="mt-1 text-sm text-theme-muted tabular-nums" id="bcdAlt">–</p>
+          <p class="mt-3 border-t border-theme pt-3 text-xs font-medium uppercase tracking-wider text-theme-muted">Adjacent hole centre distance (chord)</p>
+          <p class="mt-1 text-3xl font-extrabold tabular-nums">
+            <span id="chordValue">–</span>
+            <span class="ml-1 text-lg font-semibold accent-text" id="chordUnit">mm</span>
+          </p>
+          <p class="mt-1 text-sm text-theme-muted tabular-nums" id="chordAlt">–</p>
+          <div class="mt-4 border-t border-theme pt-3 text-sm">
+            <div class="flex justify-between py-1"><span class="text-theme-muted">Bolt holes</span><span class="font-semibold" id="outBolts">–</span></div>
+            <div class="flex justify-between py-1"><span class="text-theme-muted">Angular pitch</span><span class="font-semibold" id="outPitch">–</span></div>
+          </div>
+          <p class="mt-3 rounded-lg disclaimer p-2.5 text-xs leading-relaxed hidden" id="bcInvalid" role="alert"></p>
+        </div>
+
+        <div class="card">
+          <p class="mb-2 text-xs font-semibold uppercase tracking-wider text-theme-muted">Result details &amp; source</p>
+          <dl class="text-sm" id="bcDetails"></dl>
+          <p class="mt-3 rounded-lg bg-theme-tertiary p-3 text-xs leading-relaxed text-theme-secondary">
+            <strong class="text-theme-primary">Primary source:</strong>
+            <span id="bcSource">ASME B16.5-2020, 'Pipe Flanges and Flanged Fittings' — Tables 8/9/10/12/14/17, 'Bolt Circle Diameter' column (decoded values); chord = BCD × sin(π/n) (derived).</span>
+          </p>
+          <p class="mt-2 text-xs text-theme-muted">
+            Independent check — NPS 4 Class 150 (Table 8): BCD = 7.5 in / 190.5 mm, 8 holes →
+            chord = 190.5 × sin(π/8) = 72.90 mm (2.870 in).
+          </p>
+        </div>
+      </div>
+
+      <!-- Share -->
+      <div class="mt-4 flex gap-3 justify-end">
+        <button id="bcCopyBtn" type="button" class="inline-flex items-center gap-1.5 rounded-lg border border-theme bg-theme px-4 py-2 text-sm font-semibold text-theme-primary transition hover:bg-theme-secondary">
+          <svg class="h-4 w-4 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z" /></svg>
+          <span id="bcCopyLabel">Copy Result</span>
+        </button>
+        <button id="bcShareBtn" type="button" class="inline-flex items-center gap-1.5 rounded-lg border border-theme bg-theme px-4 py-2 text-sm font-semibold text-theme-primary transition hover:bg-theme-secondary">
+          <svg class="h-4 w-4 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8.684 13.342C8.886 12.938 9 12.482 9 12c0-.482-.114-.938-.316-1.342m0 2.684a3 3 0 110-2.684m0 2.684l6.632 3.316m-6.632-6l6.632-3.316m0 0a3 3 0 105.367-2.684 3 3 0 00-5.367 2.684zm0 9.316a3 3 0 105.368 2.684 3 3 0 00-5.368-2.684z" /></svg>
+          <span id="bcShareLabel">Share Link</span>
+        </button>
+      </div>
+    </section>
+
+    <!-- Methodology -->
+    <section class="mt-12" aria-label="Methodology and data source">
+      <h2 class="mb-3 text-xl font-bold text-theme-primary">Decoded values vs derived values <span class="accent-text">(where every number comes from)</span></h2>
+      <div class="grid grid-cols-1 gap-6 lg:grid-cols-2">
+        <div class="card">
+          <p class="font-semibold text-theme-primary">Decoded from ASME B16.5-2020</p>
+          <ul class="mt-3 list-disc space-y-1.5 pl-5 text-sm text-theme-secondary">
+            <li><strong>Bolt circle diameter (PCD)</strong> — 'Bolt Circle Diameter' column, Tables 8 (Class 150), 9 (300), 10 (600), 12 (900), 14 (1500), 17 (2500). The metric and inch columns in the standard are exact × 25.4 conversions of each other.</li>
+            <li><strong>Bolt-hole count</strong> — leading integer of the 'n × hole diameter' entry in the same tables (e.g. '8 × 22.2' → 8 holes).</li>
+            <li>Undefined size/class combinations (e.g. NPS 3-1/2 Class 900) are absent from the standard and return <em>no result</em> — never an interpolated value.</li>
+          </ul>
+        </div>
+        <div class="card">
+          <p class="font-semibold text-theme-primary">Derived on this page</p>
+          <div class="mono-block mt-3 rounded-lg p-4 font-mono text-sm leading-relaxed">
+            chord = BCD × sin(π / n)<br />
+            <span class="text-theme-muted">// BCD bolt circle diameter · n bolt-hole count</span><br />
+            angular pitch = 360° / n<br />
+            <span class="text-theme-muted">// mm↔inch by exact factor 25.4</span>
+          </div>
+          <p class="mt-3 text-sm text-theme-secondary">
+            The chord is the straight-line distance between the centres of two adjacent holes. It is
+            not published in the standard; it is computed from the decoded BCD and hole count only.
+            Unit conversion between mm and inch uses the exact factor 1 in = 25.4 mm, so switching
+            units changes only the display, never the underlying value.
+          </p>
+        </div>
+      </div>
+    </section>
+
+    <!-- FAQ -->
+    <section class="mt-12" aria-label="Frequently asked questions">
+      <h2 class="mb-4 text-xl font-bold text-theme-primary">Frequently Asked Questions</h2>
+      <div class="space-y-3">
+        {faqs.map((f) => (
+          <details class="group card open:shadow-md">
+            <summary class="cursor-pointer list-none px-5 py-3.5 text-sm font-semibold text-theme-secondary marker:hidden group-open:accent-text">
+              {f.q}
+              <span class="float-right text-theme-muted transition group-open:rotate-45 group-open:accent-text">+</span>
+            </summary>
+            <p class="px-5 pb-4 text-sm leading-relaxed text-theme-secondary">{f.a}</p>
+          </details>
+        ))}
+      </div>
+    </section>
+
+    <!-- Related tools -->
+    <section class="mt-12 rounded-xl bg-ink-900 border border-theme p-6 text-theme-primary" aria-label="Related tools">
+      <h2 class="mb-3 text-lg font-bold">Related Flange Tools</h2>
+      <div class="grid grid-cols-1 gap-3 text-sm sm:grid-cols-2 lg:grid-cols-4">
+        <a href="/flange-bolt-torque-calculator/" class="rounded-lg bg-ink-800 p-3 transition hover:bg-ink-700">→ Flange Bolt Torque Calculator</a>
+        <a href="/flange-bolt-chart/" class="rounded-lg bg-ink-800 p-3 transition hover:bg-ink-700">→ Flange Bolt Chart</a>
+        <a href="/flange-bolt-length-calculator/" class="rounded-lg bg-ink-800 p-3 transition hover:bg-ink-700">→ Bolt Length Calculator</a>
+        <a href="/flange-weight-calculator/" class="rounded-lg bg-ink-800 p-3 transition hover:bg-ink-700">→ Flange Weight Calculator</a>
+        <a href="/asme-b16-5-flange-dimensions/" class="rounded-lg bg-ink-800 p-3 transition hover:bg-ink-700">→ ASME B16.5 Flange Dimensions</a>
+        <a href="/gasket-dimensions-weight/" class="rounded-lg bg-ink-800 p-3 transition hover:bg-ink-700">→ Gasket Dimensions &amp; Weight</a>
+        <a href="/flanges/" class="rounded-lg bg-ink-800 p-3 transition hover:bg-ink-700">→ Flange Dimension Tables</a>
+        <a href="/request-a-quote/" class="rounded-lg accent-bg p-3 font-semibold transition hover:opacity-90 text-ink-950">→ Request a Quote</a>
+      </div>
+    </section>
+
+    <!-- Disclaimer -->
+    <p class="mt-8 disclaimer rounded-lg p-4 text-xs leading-relaxed">
+      <strong>Disclaimer:</strong> Flange dimensions are decoded from the ASME B16.5-2020 dimension
+      tables (Tables 8/9/10/12/14/17). Always verify critical dimensions against the current edition of
+      the standard or the manufacturer's drawing before fabrication or procurement. The chord distance
+      is a geometric derivation from the published BCD and hole count.
+    </p>
+  </div>
+</Base>
+
+<script>
+  import { BOLT_CIRCLE_DATA } from '../data/bolt-circle-dimensions';
+  import { chordDistanceMm, chordDistanceIn, computeBoltCircle } from '../lib/bolt-circle-calculations';
+
+  const $ = (id: string) => document.getElementById(id) as HTMLElement;
+  const MM_PER_IN = 25.4;
+
+  const state = {
+    mode: 'standard' as 'standard' | 'custom',
+    cls: 150,
+    nps: 4,
+    inUnit: 'mm' as 'mm' | 'in',
+    outUnit: (localStorage.getItem('pvf_bcd_unit') === 'in' ? 'in' : 'mm') as 'mm' | 'in',
+  };
+
+  const fmt = (v: number, d = 2) =>
+    v.toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d });
+
+  function classData(cls: number) {
+    return BOLT_CIRCLE_DATA.find((d) => d.cls === cls) ?? null;
+  }
+
+  function populateNps() {
+    const cd = classData(state.cls);
+    const sel = $('bcNps') as HTMLSelectElement;
+    sel.innerHTML = '';
+    if (!cd) return;
+    for (const e of cd.entries) {
+      const opt = document.createElement('option');
+      opt.value = String(e.nps);
+      opt.textContent = `NPS ${e.nps}`;
+      if (e.nps === state.nps) opt.selected = true;
+      sel.appendChild(opt);
+    }
+    if (!cd.entries.some((e) => e.nps === state.nps)) {
+      state.nps = cd.entries[0].nps;
+      sel.value = String(state.nps);
+    }
+  }
+
+  function setModeButtons() {
+    const on = 'bg-ink-900 text-theme-primary';
+    const off = 'bg-theme-card text-theme-secondary hover:bg-theme-tertiary';
+    $('modeStandard').className = 'mode-btn flex-1 px-3 py-2 text-sm font-semibold transition ' + (state.mode === 'standard' ? on : off);
+    $('modeCustom').className = 'mode-btn flex-1 px-3 py-2 text-sm font-semibold transition ' + (state.mode === 'custom' ? on : off);
+    $('standardInputs').classList.toggle('hidden', state.mode !== 'standard');
+    $('customInputs').classList.toggle('hidden', state.mode !== 'custom');
+  }
+
+  function setUnitButtons() {
+    const on = 'bg-ink-900 text-theme-primary';
+    const off = 'bg-theme-card text-theme-secondary hover:bg-theme-tertiary';
+    $('unitMm').className = 'unit-btn px-4 py-2 text-sm font-semibold transition ' + (state.outUnit === 'mm' ? on : off);
+    $('unitIn').className = 'unit-btn px-4 py-2 text-sm font-semibold transition ' + (state.outUnit === 'in' ? on : off);
+    $('inUnitMm').className = 'in-unit-btn flex-1 px-3 py-2 text-sm font-semibold transition ' + (state.inUnit === 'mm' ? on : off);
+    $('inUnitIn').className = 'in-unit-btn flex-1 px-3 py-2 text-sm font-semibold transition ' + (state.inUnit === 'in' ? on : off);
+  }
+
+  /** Clear every output — guarantees no stale result survives an invalid state. */
+  function clearOutput() {
+    $('bcdValue').textContent = '–';
+    $('bcdUnit').textContent = state.outUnit === 'mm' ? 'mm' : 'in';
+    $('bcdAlt').textContent = '–';
+    $('chordValue').textContent = '–';
+    $('chordUnit').textContent = state.outUnit === 'mm' ? 'mm' : 'in';
+    $('chordAlt').textContent = '–';
+    $('outBolts').textContent = '–';
+    $('outPitch').textContent = '–';
+    $('bcDetails').innerHTML = '';
+    $('bcSource').textContent = 'No result — a required input is missing, invalid, or not defined in ASME B16.5.';
+  }
+
+  function showInvalid(msg: string) {
+    clearOutput();
+    const el = $('bcInvalid');
+    el.textContent = msg;
+    el.classList.remove('hidden');
+  }
+
+  function hideInvalid() {
+    $('bcInvalid').classList.add('hidden');
+    $('bcInvalid').textContent = '';
+  }
+
+  interface DisplayResult {
+    bcdMm: number;
+    chordMm: number;
+    bolts: number;
+    heading: string;
+    source: string;
+    decodedRows: [string, string][];
+  }
+
+  function computeStandard(): DisplayResult | string {
+    const r = computeBoltCircle(state.cls, state.nps);
+    if (!r) {
+      return `NPS ${state.nps} is not defined in Class ${state.cls} of ASME B16.5-2020 (Tables 8/9/10/12/14/17). No derived value is shown for sizes the standard does not publish.`;
+    }
+    return {
+      bcdMm: r.bcdMm,
+      chordMm: r.chord.mm,
+      bolts: r.boltCount,
+      heading: `NPS ${r.nps} · Class ${r.cls}`,
+      source: r.source + ' (decoded); chord = BCD × sin(π/n) (derived).',
+      decodedRows: [
+        ['Decoded BCD (in)', `${fmt(r.bcdIn, 4)} in`],
+        ['Decoded BCD (mm)', `${fmt(r.bcdMm, 1)} mm`],
+        ['Decoded bolt holes', String(r.boltCount)],
+        ['Derived chord (mm)', `${fmt(r.chord.mm, 2)} mm`],
+        ['Derived chord (in)', `${fmt(r.chord.in, 4)} in`],
+      ],
+    };
+  }
+
+  function computeCustom(): DisplayResult | string {
+    const diaRaw = ($('bcDia') as HTMLInputElement).value.trim();
+    const countRaw = ($('bcCount') as HTMLInputElement).value.trim();
+    if (diaRaw === '' || countRaw === '') {
+      return 'Enter both the bolt circle diameter and the number of bolt holes — missing values never produce a derived result.';
+    }
+    const dia = Number(diaRaw);
+    const count = Number(countRaw);
+    if (!Number.isFinite(dia) || dia <= 0) {
+      return 'Bolt circle diameter must be a positive number.';
+    }
+    if (!Number.isInteger(count) || count < 2 || count > 128) {
+      return 'Number of bolt holes must be a whole number between 2 and 128.';
+    }
+    const chord = state.inUnit === 'mm' ? chordDistanceMm(dia, count) : chordDistanceIn(dia, count);
+    if (!chord) {
+      return 'Invalid input — no result can be derived.';
+    }
+    const bcdMm = state.inUnit === 'mm' ? dia : dia * MM_PER_IN;
+    const chordMm = chord.mm;
+    const diaUnit = state.inUnit === 'mm' ? 'mm' : 'in';
+    return {
+      bcdMm,
+      chordMm,
+      bolts: count,
+      heading: `Custom bolt circle (${diaUnit} input)`,
+      source: 'User-supplied inputs (required); chord = BCD × sin(π/n) (derived).',
+      decodedRows: [
+        ['Input BCD (' + diaUnit + ')', fmt(dia, diaUnit === 'mm' ? 2 : 4) + ' ' + diaUnit],
+        ['Input bolt holes', String(count)],
+        ['BCD converted (mm)', `${fmt(bcdMm, 2)} mm`],
+        ['Derived chord (mm)', `${fmt(chordMm, 2)} mm`],
+        ['Derived chord (in)', `${fmt(chord.in, 4)} in`],
+      ],
+    };
+  }
+
+  function render() {
+    hideInvalid();
+    const res = state.mode === 'standard' ? computeStandard() : computeCustom();
+    if (typeof res === 'string') {
+      showInvalid(res);
+      return;
+    }
+    const out = state.outUnit;
+    const alt = out === 'mm' ? 'in' : 'mm';
+    const conv = (mm: number, unit: 'mm' | 'in') => (unit === 'mm' ? mm : mm / MM_PER_IN);
+    const decFor = (unit: 'mm' | 'in') => (unit === 'mm' ? 2 : 4);
+
+    $('bcdValue').textContent = fmt(conv(res.bcdMm, out), decFor(out));
+    $('bcdUnit').textContent = out;
+    $('bcdAlt').textContent = `= ${fmt(conv(res.bcdMm, alt), decFor(alt))} ${alt}`;
+    $('chordValue').textContent = fmt(conv(res.chordMm, out), decFor(out));
+    $('chordUnit').textContent = out;
+    $('chordAlt').textContent = `= ${fmt(conv(res.chordMm, alt), decFor(alt))} ${alt}`;
+    $('outBolts').textContent = String(res.bolts);
+    $('outPitch').textContent = `${fmt(360 / res.bolts, 2)}°`;
+    $('bcSource').textContent = res.source;
+    $('bcDetails').innerHTML = [
+      ['Configuration', res.heading],
+      ...res.decodedRows,
+    ]
+      .map(([k, v]) => `<div class="flex justify-between border-b border-theme py-1.5"><dt class="text-theme-muted">${k}</dt><dd class="font-semibold text-theme-secondary">${v}</dd></div>`)
+      .join('');
+  }
+
+  // Events
+  $('modeStandard').addEventListener('click', () => { state.mode = 'standard'; setModeButtons(); render(); });
+  $('modeCustom').addEventListener('click', () => { state.mode = 'custom'; setModeButtons(); render(); });
+  $('bcCls').addEventListener('change', (e) => {
+    state.cls = Number((e.target as HTMLSelectElement).value);
+    populateNps();
+    render();
+  });
+  $('bcNps').addEventListener('change', (e) => { state.nps = Number((e.target as HTMLSelectElement).value); render(); });
+  $('bcDia').addEventListener('input', render);
+  $('bcCount').addEventListener('input', render);
+  $('inUnitMm').addEventListener('click', () => { state.inUnit = 'mm'; setUnitButtons(); render(); });
+  $('inUnitIn').addEventListener('click', () => { state.inUnit = 'in'; setUnitButtons(); render(); });
+  $('unitMm').addEventListener('click', () => { state.outUnit = 'mm'; localStorage.setItem('pvf_bcd_unit', 'mm'); setUnitButtons(); render(); });
+  $('unitIn').addEventListener('click', () => { state.outUnit = 'in'; localStorage.setItem('pvf_bcd_unit', 'in'); setUnitButtons(); render(); });
+
+  // Init
+  populateNps();
+  setModeButtons();
+  setUnitButtons();
+
+  // Query-string prefill, then render
+  {
+    const sp = new URLSearchParams(location.search);
+    const mode = sp.get('mode');
+    if (mode === 'custom') { state.mode = 'custom'; }
+    const c = Number(sp.get('cls'));
+    if (c && BOLT_CIRCLE_DATA.some((d) => d.cls === c)) {
+      state.cls = c;
+      ($('bcCls') as HTMLSelectElement).value = String(c);
+      populateNps();
+    }
+    const n = Number(sp.get('nps'));
+    if (Number.isFinite(n) && classData(state.cls)?.entries.some((e) => e.nps === n)) {
+      state.nps = n;
+      ($('bcNps') as HTMLSelectElement).value = String(n);
+    }
+    const dia = sp.get('dia');
+    if (dia !== null) ($('bcDia') as HTMLInputElement).value = dia;
+    const count = sp.get('count');
+    if (count !== null) ($('bcCount') as HTMLInputElement).value = count;
+    const iu = sp.get('inunit');
+    if (iu === 'mm' || iu === 'in') state.inUnit = iu;
+    const u = sp.get('unit');
+    if (u === 'mm' || u === 'in') state.outUnit = u;
+    setModeButtons();
+    setUnitButtons();
+    render();
+  }
+
+  // Copy Result
+  $('bcCopyBtn').addEventListener('click', () => {
+    const text = `PVF Calculator — Bolt Circle (PCD)\n` +
+      `BCD: ${$('bcdValue').textContent} ${$('bcdUnit').textContent} (${$('bcdAlt').textContent})\n` +
+      `Adjacent hole chord: ${$('chordValue').textContent} ${$('chordUnit').textContent} (${$('chordAlt').textContent})\n` +
+      `Bolt holes: ${$('outBolts').textContent}\n` +
+      `Source: ${$('bcSource').textContent}\n` +
+      `https://pvfcalculator.com/bolt-circle-calculator/`;
+    navigator.clipboard.writeText(text).then(() => {
+      $('bcCopyLabel').textContent = '✓ Copied!';
+      setTimeout(() => { $('bcCopyLabel').textContent = 'Copy Result'; }, 2000);
+    });
+  });
+
+  // Share Link
+  $('bcShareBtn').addEventListener('click', () => {
+    const sp = new URLSearchParams({ mode: state.mode, unit: state.outUnit });
+    if (state.mode === 'standard') {
+      sp.set('cls', String(state.cls));
+      sp.set('nps', String(state.nps));
+    } else {
+      sp.set('dia', ($('bcDia') as HTMLInputElement).value);
+      sp.set('count', ($('bcCount') as HTMLInputElement).value);
+      sp.set('inunit', state.inUnit);
+    }
+    history.replaceState(null, '', '?' + sp.toString());
+    navigator.clipboard.writeText(location.href).then(() => {
+      $('bcShareLabel').textContent = '✓ Link copied!';
+      setTimeout(() => { $('bcShareLabel').textContent = 'Share Link'; }, 2000);
+    });
+  });
+</script>
