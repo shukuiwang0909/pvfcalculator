@@ -533,6 +533,93 @@ const breadcrumbItems = [{ name: "Home", url: "/" }];
     </div>
   </section>
 
+  <!-- Worked example: ASME B16.5 flange weight -->
+  <section id="flange-worked-example" class="py-12">
+    <div class="max-w-6xl mx-auto px-4">
+      <div class="mb-6 text-center">
+        <p class="text-xs font-semibold uppercase tracking-widest accent-text">Worked Example</p>
+        <h2 class="mt-2 text-2xl font-bold text-theme-primary sm:text-3xl">ASME B16.5 flange weight — check the math yourself</h2>
+        <p class="mx-auto mt-2 max-w-3xl text-theme-secondary">
+          A complete, hand-checkable example using the same geometric model as our
+          <a href="/flange-weight-calculator/" class="accent-text font-semibold hover:underline">法兰重量计算器</a>.
+        </p>
+      </div>
+
+      <div class="card card-accent relative">
+        <p class="text-sm leading-relaxed text-theme-secondary">
+          <strong class="text-theme-primary">Primary source and decoded dimensions (not user inputs).</strong>
+          Dimensions are decoded from <strong class="text-theme-primary">ASME B16.5-2020, Table 8</strong> (welding-neck flanges),
+          Class 150, NPS 4″: outside diameter O = 230 mm, ring thickness t = 22.3 mm, hub diameter X = 135 mm,
+          length through hub Y = 30 mm, raised face Ø 157.2 mm × 1.6 mm, bore = 102.26 mm (STD-wall pipe ID per
+          ASME B36.10M). Material: ASTM A105 carbon steel, density ρ = 7,850 kg/m³. Bolt holes are not deducted,
+          matching manufacturer catalog practice.
+        </p>
+
+        <div class="mt-6 overflow-x-auto rounded-xl border border-theme">
+          <table class="w-full min-w-[520px] text-sm">
+            <thead class="bg-ink-900 text-left text-xs uppercase tracking-wider text-theme-secondary">
+              <tr>
+                <th class="px-3 py-2.5">Input</th>
+                <th class="px-3 py-2.5">Symbol</th>
+                <th class="px-3 py-2.5">Value</th>
+                <th class="px-3 py-2.5">Source</th>
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-theme text-theme-secondary">
+              <tr><td class="px-3 py-2">Flange type</td><td class="px-3 py-2">—</td><td class="px-3 py-2">Weld Neck (WN)</td><td class="px-3 py-2">ASME B16.5-2020 Table 8</td></tr>
+              <tr><td class="px-3 py-2">Pressure class</td><td class="px-3 py-2">—</td><td class="px-3 py-2">Class 150</td><td class="px-3 py-2">ASME B16.5-2020 Table 8</td></tr>
+              <tr><td class="px-3 py-2">Nominal size</td><td class="px-3 py-2">NPS</td><td class="px-3 py-2">4″ (pipe OD 114.3 mm)</td><td class="px-3 py-2">ASME B36.10M</td></tr>
+              <tr><td class="px-3 py-2">Outside diameter</td><td class="px-3 py-2">O</td><td class="px-3 py-2">230 mm</td><td class="px-3 py-2">Table 8, Class 150</td></tr>
+              <tr><td class="px-3 py-2">Ring thickness</td><td class="px-3 py-2">t</td><td class="px-3 py-2">22.3 mm</td><td class="px-3 py-2">Table 8, Class 150</td></tr>
+              <tr><td class="px-3 py-2">Hub diameter at base</td><td class="px-3 py-2">X</td><td class="px-3 py-2">135 mm</td><td class="px-3 py-2">Table 8, Class 150</td></tr>
+              <tr><td class="px-3 py-2">Length through hub</td><td class="px-3 py-2">Y</td><td class="px-3 py-2">30 mm</td><td class="px-3 py-2">Table 8, Class 150</td></tr>
+              <tr><td class="px-3 py-2">Bore (STD wall)</td><td class="px-3 py-2">B</td><td class="px-3 py-2">102.26 mm</td><td class="px-3 py-2">ASME B36.10M</td></tr>
+              <tr><td class="px-3 py-2">Raised face</td><td class="px-3 py-2">RF</td><td class="px-3 py-2">157.2 mm × 1.6 mm</td><td class="px-3 py-2">Table 8, Class 150/300 RF</td></tr>
+              <tr><td class="px-3 py-2">Density</td><td class="px-3 py-2">ρ</td><td class="px-3 py-2">7,850 kg/m³</td><td class="px-3 py-2">ASTM A105</td></tr>
+            </tbody>
+          </table>
+        </div>
+
+        <p class="mt-6 text-sm font-semibold text-theme-primary">Step-by-step volume (all dimensions in mm, volume in mm³)</p>
+        <ol class="mt-2 list-decimal space-y-1.5 pl-5 text-sm leading-relaxed text-theme-secondary">
+          <li>
+            <strong>Flange ring</strong> (annular disc): V<sub>ring</sub> = π/4 × (O² − B²) × t
+            = π/4 × (230² − 102.26²) × 22.3 ≈ 743,400 mm³
+          </li>
+          <li>
+            <strong>Tapered hub</strong> (conical frustum over Y − t = 7.7 mm, minus the bore cylinder):
+            V<sub>hub</sub> = π·7.7/3 × (115² + 115×67.5 + 67.5²) − π/4 × 102.26² × 7.7 ≈ 142,700 mm³
+          </li>
+          <li>
+            <strong>Raised face</strong> (annulus): V<sub>RF</sub> = π/4 × (157.2² − 102.26²) × 1.6 ≈ 17,900 mm³
+          </li>
+          <li>
+            <strong>Total</strong>: V ≈ 743,400 + 142,700 + 17,900 = 904,000 mm³ = 904 cm³
+          </li>
+        </ol>
+
+        <p class="mt-6 text-sm leading-relaxed text-theme-secondary">
+          <strong class="text-theme-primary">Result.</strong> Weight = V × ρ × 10⁻⁹ = 904,000 × 7,850 × 10⁻⁹ ≈
+          <strong class="text-theme-primary">7.10 kg</strong> (≈ 15.65 lb; 1 lb = 0.45359237 kg). This is a
+          theoretical single-flange weight. If any input above is missing or the size/class combination is not
+          covered by ASME B16.5, no derived result is produced — the
+          <a href="/flange-weight-calculator/" class="accent-text font-semibold hover:underline">法兰重量计算器</a>
+          clears the output and shows the reason instead of guessing. Units are mm and kg throughout; pounds are an
+          exact conversion. Source: ASME B16.5-2020, Table 8 (WN flanges), with pipe bore per ASME B36.10M.
+        </p>
+
+        <div class="mt-5">
+          <a href="/flange-weight-calculator/" class="accent-bg hover:opacity-90 inline-flex items-center gap-2 rounded-xl px-6 py-3 text-sm font-semibold shadow-lg transition" style="color: #07090c;">
+            用法兰重量计算器复算这个算例
+            <svg class="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 8l4 4m0 0l-4 4m4-4H3" />
+            </svg>
+          </a>
+        </div>
+      </div>
+    </div>
+  </section>
+
   <!-- Process -->
   <section class="py-12">
     <div class="max-w-6xl mx-auto px-4">
