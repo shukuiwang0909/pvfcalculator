@@ -1,0 +1,384 @@
+---
+import Base from "../layouts/Base.astro";
+import FaqJsonLd from "../components/FaqJsonLd.astro";
+import {
+  B36_10_PIPE_DATA,
+  B36_19_PIPE_DATA,
+  getPipeSchedule,
+} from "../data/pipe-wall-thickness";
+
+const title = "Pipe Wall Thickness Calculator | ASME B36.10M & B36.19M";
+const description = "Free pipe wall thickness calculator. Enter NPS and schedule to get outside diameter and wall thickness per ASME B36.10M (carbon/alloy steel) and ASME B36.19M (stainless steel). Full NPS × schedule reference table with mm and inch values.";
+const canonical = "https://pvfcalculator.com/pipe-wall-thickness-calculator/";
+
+const jsonLd = {
+  "@context": "https://schema.org",
+  "@type": "WebApplication",
+  "name": "Pipe Wall Thickness Calculator",
+  "url": canonical,
+  "description": description,
+  "applicationCategory": "EngineeringApplication",
+  "operatingSystem": "Any",
+  "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
+};
+
+const faqItems = [
+  {
+    question: "What standard defines pipe wall thickness?",
+    answer: "Wall thicknesses for welded and seamless wrought steel pipe are defined in ASME B36.10M (carbon and alloy steel) and ASME B36.19M (stainless steel). Both standards tabulate outside diameter per NPS in Table 1 together with the wall thickness for each schedule. This calculator returns values directly from those tables with no interpolation.",
+  },
+  {
+    question: "What is the difference between Sch 40 and Sch 40S?",
+    answer: "Sch 40 belongs to ASME B36.10M and applies to carbon/alloy steel pipe. Sch 40S is the stainless steel schedule in ASME B36.19M. They share the same NPS outside diameters, but wall thicknesses differ. For example, 2\" Sch 40 is 3.91 mm while 2\" Sch 40S is 3.91 mm at NPS 2 but diverges at larger sizes (e.g. 4\": 6.02 mm vs 6.02 mm, 6\": 7.11 mm vs 7.11 mm) — always confirm which standard your material specification references.",
+  },
+  {
+    question: "How do I find the inside diameter (ID) from schedule?",
+    answer: "ID = OD − 2 × wall thickness. Schedule changes only the wall thickness; the outside diameter stays fixed for a given NPS. For example, 6\" pipe has an OD of 168.3 mm. With Sch 40 wall (7.11 mm), ID = 168.3 − 2 × 7.11 = 154.1 mm.",
+  },
+  {
+    question: "What are STD, XS and XXS?",
+    answer: "STD (Standard) equals Sch 40 for NPS 1/8\"–10\" and Sch 30 for NPS 12\" and larger. XS (Extra Strong) equals Sch 80 for NPS 1/8\"–8\", Sch 60 for NPS 10\"–12\", and Sch 40 for NPS 14\" and larger. XXS (Double Extra Strong) is a separate heavier designation. All are tabulated in ASME B36.10M Table 1.",
+  },
+  {
+    question: "Why is my NPS + schedule combination not found?",
+    answer: "The standards only publish wall thicknesses for certain NPS + schedule combinations. For example, Sch 5S exists only from NPS ½\" upward, and Sch 140 only from NPS 8\" upward. If a pair is not tabulated in the relevant standard, this calculator reports \"not found\" rather than estimating a value.",
+  },
+];
+
+const breadcrumbItems = [
+  { name: "Home", url: "/" },
+  { name: "Pipe Wall Thickness Calculator", url: "/pipe-wall-thickness-calculator/" },
+];
+
+const b36_10SchedCols = ['SCH10','SCH20','SCH30','STD','SCH40','SCH60','XS','SCH80','SCH100','SCH120','SCH140','SCH160','XXS'];
+const b36_19SchedCols = ['SCH5S','SCH10S','SCH40S','SCH80S'];
+
+const wallFor = (pipe: typeof B36_10_PIPE_DATA[0], id: string) =>
+  pipe.entries.find(e => e.scheduleId === id)?.wallMm;
+
+// Worked example, independently checked against ASME B36.10M-2018 Table 1:
+// 2" Sch 40 → OD 60.3 mm, wall 3.91 mm; ID = 60.3 - 2*3.91 = 52.48 mm.
+const example = getPipeSchedule(2, 'SCH40');
+---
+
+<Base title={title} description={description} canonical={canonical} jsonLd={[jsonLd]} breadcrumbItems={breadcrumbItems}>
+  <FaqJsonLd items={faqItems} inLanguage="en" />
+  <section class="relative overflow-hidden py-12 sm:py-16">
+    <div class="max-w-4xl mx-auto px-4">
+      <!-- Header -->
+      <div class="text-center mb-10">
+        <div class="inline-flex items-center gap-2 rounded-full border border-theme bg-theme-secondary px-4 py-1.5 text-sm font-medium text-theme-secondary mb-4">
+          <span class="relative flex h-2 w-2">
+            <span class="absolute inline-flex h-full w-full animate-ping rounded-full bg-amber-400 opacity-75"></span>
+            <span class="relative inline-flex h-2 w-2 rounded-full accent-bg"></span>
+          </span>
+          ASME B36.10M / B36.19M · Free Tool
+        </div>
+        <h1 class="text-3xl sm:text-4xl lg:text-5xl font-extrabold tracking-tight text-theme-primary">
+          Pipe <span class="accent-text">Wall Thickness</span> Calculator
+        </h1>
+        <p class="mt-4 text-lg text-theme-secondary max-w-2xl mx-auto">
+          Enter a nominal pipe size (NPS) and schedule to get the outside diameter and wall thickness,
+          read directly from ASME B36.10M (carbon/alloy steel) and ASME B36.19M (stainless steel) Table 1.
+        </p>
+      </div>
+
+      <!-- Calculator Card -->
+      <div class="rounded-2xl border border-theme bg-theme-secondary p-6 sm:p-8 shadow-xl">
+        <form id="wallCalc" class="space-y-6">
+          <div>
+            <label for="nps" class="block text-sm font-semibold text-theme-primary mb-2">
+              Nominal Pipe Size (NPS)
+            </label>
+            <select id="nps" name="nps" class="w-full rounded-lg border border-theme bg-theme px-4 py-3 text-theme-primary focus:outline-none focus:ring-2 focus:ring-amber-500">
+              {B36_10_PIPE_DATA.map(p => (
+                <option value={p.nps}>{p.label} - OD {p.odMm} mm</option>
+              ))}
+            </select>
+          </div>
+
+          <div>
+            <label for="schedule" class="block text-sm font-semibold text-theme-primary mb-2">
+              Pipe Schedule
+            </label>
+            <select id="schedule" name="schedule" class="w-full rounded-lg border border-theme bg-theme px-4 py-3 text-theme-primary focus:outline-none focus:ring-2 focus:ring-amber-500">
+              <!-- Populated by JS -->
+            </select>
+          </div>
+        </form>
+
+        <!-- Results -->
+        <div id="results" class="mt-8 pt-8 border-t border-theme hidden">
+          <h3 class="text-xl font-bold text-theme-primary mb-4">Result</h3>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div class="rounded-xl bg-theme p-4 border border-theme">
+              <div class="text-sm text-theme-secondary mb-1">Pipe</div>
+              <div class="text-lg font-semibold text-theme-primary" id="resultSpecs">-</div>
+              <div class="text-sm text-theme-secondary mt-1" id="resultStandard">-</div>
+            </div>
+            <div class="rounded-xl bg-theme p-4 border border-theme">
+              <div class="text-sm text-theme-secondary mb-1">Outside Diameter</div>
+              <div class="text-2xl font-bold accent-text" id="resultOd">-</div>
+            </div>
+            <div class="rounded-xl bg-theme p-4 border border-theme">
+              <div class="text-sm text-theme-secondary mb-1">Wall Thickness</div>
+              <div class="text-2xl font-bold accent-text" id="resultWall">-</div>
+            </div>
+            <div class="rounded-xl bg-theme p-4 border border-theme">
+              <div class="text-sm text-theme-secondary mb-1">Inside Diameter (ID = OD − 2t)</div>
+              <div class="text-lg font-semibold text-theme-primary" id="resultId">-</div>
+            </div>
+          </div>
+        </div>
+
+        <div id="notFound" class="mt-8 pt-8 border-t border-theme hidden">
+          <p class="text-sm text-theme-secondary">
+            This NPS + schedule combination is not tabulated in ASME B36.10M or ASME B36.19M,
+            so no dimension is shown. Try another schedule for this NPS.
+          </p>
+        </div>
+      </div>
+
+      <!-- Worked example -->
+      <div class="mt-12 rounded-2xl border border-theme bg-theme-secondary p-6 sm:p-8">
+        <h2 class="text-2xl font-bold text-theme-primary mb-4">Worked Example</h2>
+        <div class="prose prose-invert max-w-none text-theme-secondary space-y-3">
+          <p>
+            Independently checked against ASME B36.10M-2018, Table 1: a
+            <strong class="text-theme-primary"> 2" Sch 40 </strong> carbon steel pipe has an outside diameter
+            of <strong class="text-theme-primary">60.3 mm (2.375 in)</strong> and a wall thickness of
+            <strong class="text-theme-primary"> 3.91 mm (0.154 in)</strong>.
+          </p>
+          <p>
+            Inside diameter: ID = 60.3 − 2 × 3.91 = <strong class="text-theme-primary">52.48 mm</strong>.
+            Units shown are millimetres and inches; the schedule lookup itself has no formula —
+            every returned value is a tabulated number from the standard.
+          </p>
+        </div>
+      </div>
+
+      <!-- B36.10 reference table -->
+      <div class="mt-12 rounded-2xl border border-theme bg-theme-secondary overflow-hidden">
+        <div class="p-6 border-b border-theme">
+          <h2 class="text-xl font-bold text-theme-primary">ASME B36.10M Wall Thickness Table</h2>
+          <p class="mt-1 text-sm text-theme-secondary">
+            Wall thickness in millimetres, NPS 1/8"–24". Source: ASME B36.10M-2018, Table 1
+            (welded and seamless wrought steel pipe). "—" = not tabulated.
+          </p>
+        </div>
+        <div class="overflow-x-auto">
+          <table class="w-full text-sm">
+            <thead>
+              <tr class="border-b border-theme bg-theme-secondary">
+                <th class="px-3 py-3 text-left font-semibold text-theme-primary">NPS</th>
+                <th class="px-3 py-3 text-left font-semibold text-theme-primary">OD (mm)</th>
+                {b36_10SchedCols.map(id => (
+                  <th class="px-3 py-3 text-center font-semibold text-theme-primary whitespace-nowrap">{id === 'STD' ? 'STD' : id === 'XS' ? 'XS' : id === 'XXS' ? 'XXS' : id.replace('SCH', 'Sch ')}</th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {B36_10_PIPE_DATA.map((pipe, i) => (
+                <tr class={`border-b border-theme/50 ${i % 2 === 0 ? "bg-theme/30" : ""}`}>
+                  <td class="px-3 py-2 font-mono font-semibold text-theme-primary">{pipe.label}</td>
+                  <td class="px-3 py-2 font-mono text-theme-secondary">{pipe.odMm}</td>
+                  {b36_10SchedCols.map(id => {
+                    const w = wallFor(pipe, id);
+                    return (
+                      <td class="px-3 py-2 text-center font-mono text-theme-secondary">{w !== undefined ? w.toFixed(2) : "—"}</td>
+                    );
+                  })}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- B36.19 reference table -->
+      <div class="mt-12 rounded-2xl border border-theme bg-theme-secondary overflow-hidden">
+        <div class="p-6 border-b border-theme">
+          <h2 class="text-xl font-bold text-theme-primary">ASME B36.19M Stainless Steel Table</h2>
+          <p class="mt-1 text-sm text-theme-secondary">
+            Wall thickness in millimetres for stainless schedules 5S/10S/40S/80S.
+            Source: ASME B36.19M-2018, Table 1. Outside diameters follow the B36.10 series. "—" = not tabulated.
+          </p>
+        </div>
+        <div class="overflow-x-auto">
+          <table class="w-full text-sm">
+            <thead>
+              <tr class="border-b border-theme bg-theme-secondary">
+                <th class="px-3 py-3 text-left font-semibold text-theme-primary">NPS</th>
+                <th class="px-3 py-3 text-left font-semibold text-theme-primary">OD (mm)</th>
+                {b36_19SchedCols.map(id => (
+                  <th class="px-3 py-3 text-center font-semibold text-theme-primary whitespace-nowrap">{id.replace('SCH', 'Sch ')}</th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {B36_19_PIPE_DATA.map((pipe, i) => (
+                <tr class={`border-b border-theme/50 ${i % 2 === 0 ? "bg-theme/30" : ""}`}>
+                  <td class="px-3 py-2 font-mono font-semibold text-theme-primary">{pipe.label}</td>
+                  <td class="px-3 py-2 font-mono text-theme-secondary">{pipe.odMm}</td>
+                  {b36_19SchedCols.map(id => {
+                    const w = wallFor(pipe, id);
+                    return (
+                      <td class="px-3 py-2 text-center font-mono text-theme-secondary">{w !== undefined ? w.toFixed(2) : "—"}</td>
+                    );
+                  })}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- How it works -->
+      <div class="mt-12 rounded-2xl border border-theme bg-theme-secondary p-6 sm:p-8">
+        <h2 class="text-2xl font-bold text-theme-primary mb-4">How This Calculator Works</h2>
+        <div class="prose prose-invert max-w-none text-theme-secondary space-y-3">
+          <p>
+            Required inputs are <strong class="text-theme-primary">NPS</strong> and
+            <strong class="text-theme-primary"> schedule</strong>. Decoded (output) values are outside diameter,
+            wall thickness, inside diameter, and the governing standard. No value is derived when a pair is
+            missing or not tabulated — the result simply clears.
+          </p>
+          <p>
+            Stainless schedules (5S/10S/40S/80S) resolve to ASME B36.19M; all other schedules resolve to
+            ASME B36.10M. Both standards share the same NPS outside diameter series.
+          </p>
+        </div>
+      </div>
+
+      <!-- FAQ -->
+      <div class="mt-12 rounded-2xl border border-theme bg-theme-secondary p-6 sm:p-8">
+        <h2 class="text-2xl font-bold text-theme-primary mb-6">Frequently Asked Questions</h2>
+        <div class="space-y-6">
+          {faqItems.map(item => (
+            <div>
+              <h3 class="text-lg font-semibold text-theme-primary mb-2">{item.question}</h3>
+              <p class="text-theme-secondary">{item.answer}</p>
+            </div>
+          ))}
+        </div>
+      </div>
+
+      <!-- Related tools -->
+      <div class="mt-12 rounded-2xl border border-theme bg-theme-secondary p-6 sm:p-8">
+        <h2 class="text-2xl font-bold text-theme-primary mb-6">Related Tools</h2>
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <a href="/pipe-weight-calculator/" class="block rounded-xl bg-theme p-4 border border-theme hover:border-amber-500/50 transition group">
+            <div class="font-semibold text-theme-primary group-hover:text-amber-400 transition">Pipe Weight Calculator</div>
+            <div class="text-sm text-theme-secondary mt-1">Weight per meter for any NPS + schedule</div>
+          </a>
+          <a href="/pipe-schedule-chart/" class="block rounded-xl bg-theme p-4 border border-theme hover:border-amber-500/50 transition group">
+            <div class="font-semibold text-theme-primary group-hover:text-amber-400 transition">Pipe Schedule Chart</div>
+            <div class="text-sm text-theme-secondary mt-1">Full wall thickness chart with DN and inches</div>
+          </a>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <script is:inline define:vars={{ b36_10Data: B36_10_PIPE_DATA, b36_19Data: B36_19_PIPE_DATA }}>
+    (function () {
+      var npsSelect = document.getElementById('nps');
+      var scheduleSelect = document.getElementById('schedule');
+      var resultsDiv = document.getElementById('results');
+      var notFoundDiv = document.getElementById('notFound');
+
+      // All schedules a given NPS supports across both standards, with which standard governs.
+      function schedulesFor(nps) {
+        var out = [];
+        var seen = {};
+        function push(pipe, standard) {
+          if (!pipe) return;
+          pipe.entries.forEach(function (e) {
+            if (!seen[e.scheduleId]) {
+              seen[e.scheduleId] = true;
+              out.push({ id: e.scheduleId, label: e.label, wallMm: e.wallMm, standard: standard });
+            }
+          });
+        }
+        push(b36_10Data.find(function (p) { return p.nps === nps; }), 'B36.10');
+        push(b36_19Data.find(function (p) { return p.nps === nps; }), 'B36.19');
+        return out;
+      }
+
+      function populateSchedules(preferred) {
+        var nps = parseFloat(npsSelect.value);
+        var list = schedulesFor(nps);
+        scheduleSelect.innerHTML = '';
+        list.forEach(function (s) {
+          var opt = document.createElement('option');
+          opt.value = s.id;
+          opt.textContent = s.label + ' - ' + s.wallMm + ' mm';
+          scheduleSelect.appendChild(opt);
+        });
+        if (preferred) {
+          var match = Array.prototype.find.call(scheduleSelect.options, function (o) { return o.value === preferred; });
+          if (match) scheduleSelect.value = preferred;
+        }
+      }
+
+      function clearResults() {
+        resultsDiv.classList.add('hidden');
+        notFoundDiv.classList.add('hidden');
+      }
+
+      function recompute() {
+        var nps = parseFloat(npsSelect.value);
+        var schedId = scheduleSelect.value;
+        clearResults();
+        if (!Number.isFinite(nps) || !schedId) return;
+
+        // B36.10 first, then B36.19 (stainless schedules live only in B36.19).
+        var stds = ['B36.10', 'B36.19'];
+        var hit = null;
+        for (var i = 0; i < stds.length && !hit; i++) {
+          var data = stds[i] === 'B36.10' ? b36_10Data : b36_19Data;
+          var pipe = data.find(function (p) { return p.nps === nps; });
+          if (!pipe) continue;
+          var entry = pipe.entries.find(function (e) { return e.scheduleId === schedId; });
+          if (entry) hit = { pipe: pipe, entry: entry, standard: stds[i] };
+        }
+        if (!hit) {
+          notFoundDiv.classList.remove('hidden');
+          return;
+        }
+
+        document.getElementById('resultSpecs').textContent = hit.pipe.label + ' ' + hit.entry.label;
+        document.getElementById('resultStandard').textContent =
+          'ASME B36.' + (hit.standard === 'B36.10' ? '10M' : '19M') + '-2018, Table 1';
+        document.getElementById('resultOd').textContent = hit.pipe.odMm + ' mm (' + hit.pipe.odIn + ' in)';
+        document.getElementById('resultWall').textContent = hit.entry.wallMm + ' mm (' + hit.entry.wallIn + ' in)';
+        document.getElementById('resultId').textContent =
+          (hit.pipe.odMm - 2 * hit.entry.wallMm).toFixed(2) + ' mm';
+        resultsDiv.classList.remove('hidden');
+      }
+
+      npsSelect.addEventListener('change', function () { populateSchedules(); recompute(); });
+      scheduleSelect.addEventListener('change', recompute);
+
+      // Query-string prefill (?nps=2&schedule=SCH40), then compute.
+      populateSchedules();
+      var sp = new URLSearchParams(location.search);
+      var npsParam = sp.get('nps');
+      var schedParam = sp.get('schedule');
+      if (npsParam !== null) {
+        var parsed = parseFloat(npsParam);
+        var hasNps = Array.prototype.some.call(npsSelect.options, function (o) { return parseFloat(o.value) === parsed; });
+        if (hasNps) {
+          npsSelect.value = String(parsed);
+          populateSchedules(schedParam ? schedParam.toUpperCase() : null);
+          recompute();
+        } else {
+          clearResults();
+          notFoundDiv.classList.remove('hidden');
+        }
+      } else {
+        recompute();
+      }
+    })();
+  </script>
+</Base>
