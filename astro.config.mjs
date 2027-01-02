@@ -15,6 +15,7 @@ const PINNED_LASTMOD = {
   'https://pvfcalculator.com/flange-shipping-weight-calculator/': '2026-12-16',
   'https://pvfcalculator.com/blind-flange-weight-calculator/': '2026-12-27',
   'https://pvfcalculator.com/bolt-circle-calculator/': '2026-12-31',
+  'https://pvfcalculator.com/pipe-wall-thickness-calculator/': '2027-01-02',
 };
 
 /**
